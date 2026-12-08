@@ -72,7 +72,7 @@ export const SOURCES = {
   svtav1: {
     version: '2.3.0',
     url: 'https://github.com/AOMediaCodec/SVT-AV1/archive/v2.3.0/SVT-AV1-2.3.0.tar.gz',
-    sha256: '8586c39eef447ee91cd016607539e16d04711167fdc7f736263f5bdc541bea2d',
+    sha256: 'cb5332146a5b407b79c254279053ebbe21c0cabe2141c469e45da1a9f0e6d924',
   },
   // VideoLAN's release archive; it publishes this SHA-256 beside it.
   dav1d: {
