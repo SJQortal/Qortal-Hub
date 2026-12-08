@@ -73,7 +73,7 @@ in, with their Debian/Ubuntu package versions.
   a universal macOS app) when it's missing or was built by another version
   of the script, where this machine can (`canBuildHere`: Linux and macOS
   their own processor's, Linux also Windows'). Where it can't, packaging
-  stops and says how to make it:
+  stops and says how to get it: from the ffmpeg workflow (below), or
   - Windows: on Linux with the mingw-w64 cross compilers and their zlib
     (Debian/Ubuntu: `mingw-w64`, `libz-mingw-w64-dev`),
     `npm run build:ffmpeg -- --target win-x64 --release`, then copy
@@ -106,6 +106,69 @@ in, with their Debian/Ubuntu package versions.
   BUILD_INFO.json and NOTICE.txt) plus this script; a release can attach
   those archives (kept in the build folder's `src/`) to be sure they stay
   available.
+
+#### The ffmpeg workflow (Windows and macOS releases)
+
+`.github/workflows/ffmpeg.yml`, "ffmpeg for releases", builds every folder
+on GitHub's machines and tests each on its own system. It runs only when
+started: Actions → ffmpeg for releases → Run workflow, on the branch or tag
+the release is made from.
+
+- Builds: win-x64 (cross-built on Ubuntu 24.04 with mingw-w64),
+  darwin-arm64 (macOS 15 on Apple silicon), darwin-x64 (macOS 15 on Intel:
+  GitHub says it drops Intel Macs once that image retires, in fall 2027),
+  linux-x64 and linux-arm64 (Ubuntu 24.04). Each run also checks that the programs need
+  nothing a user's system lacks: on Windows only Windows' own DLLs (no
+  MinGW runtime DLL), on macOS only macOS's own libraries (none from
+  Homebrew).
+- Tests, each folder on its own system (Windows Server 2025, both Macs,
+  Linux on x64 and arm64): ffmpeg and ffprobe start (on Windows with only
+  Windows' own folders on PATH) and have the SVT-AV1 and Opus writers, then
+  `electron/src/video-tool.integration.test.ts` runs the video tool on
+  them: probe, plan, convert to AV1 and Opus, check the MP4s. On the Macs
+  they're signed first as the release signs them (ad hoc here, with the
+  hardened runtime and the release's entitlements). The linux-x64 test
+  makes the clips with Ubuntu's ffmpeg and saves them
+  (`QORTAL_VIDEO_TEST_SAVE_CLIPS`); the others read them
+  (`QORTAL_VIDEO_TEST_CLIPS`): Homebrew no longer has a ready-built ffmpeg
+  for Intel Macs, and Windows has none. The test's time limits are four
+  times as long there (`QORTAL_VIDEO_TEST_TIME_SCALE`): those machines have
+  3 or 4 cores.
+- Each folder is an artifact, `ffmpeg-<target>`. It fits a checkout whose
+  `build-ffmpeg.mjs` is the run's (`recipe`); packaging builds again, or
+  refuses, a folder made by another version.
+- Unzip each artifact into an empty folder: delete
+  `electron/resources/ffmpeg/<target>` first if it's there (one built by
+  another version of the script is what packaging turns down). Neither
+  `Expand-Archive` nor `gh run download` overwrites a file that's there.
+- Windows: unzip `ffmpeg-win-x64` into `electron\resources\ffmpeg\win-x64`
+  (PowerShell, from the repository:
+  `Expand-Archive ffmpeg-win-x64.zip electron\resources\ffmpeg\win-x64`),
+  then, in `electron`, `npm run electron:make-win`.
+- macOS: `electron:make-mac` (run in `electron`) packages the Mac's own
+  processor and builds its folder (it needs cmake, meson and ninja:
+  `brew install cmake meson ninja`), unless that processor's artifact is
+  unzipped there first. `electron:make-mac-universal` needs both:
+  `ffmpeg-darwin-arm64` into `electron/resources/ffmpeg/darwin-arm64` and
+  `ffmpeg-darwin-x64` into `electron/resources/ffmpeg/darwin-x64` (or one
+  of them built on the Mac). A zip saved by a browser marks what it holds
+  as downloaded; `xattr -cr electron/resources/ffmpeg` clears that, so
+  they also run from the checkout (`electron:start`).
+- From a terminal, one artifact at a time (so its files land in that
+  folder):
+  `gh run download <run id> -n ffmpeg-<target> -D electron/resources/ffmpeg/<target>`.
+- Artifact zips keep no file modes: packaging gives ffmpeg and ffprobe
+  their executable bit back (`makeProgramsRunnable`). To run them from the
+  checkout (`electron:start`) on macOS or Linux,
+  `chmod +x electron/resources/ffmpeg/*/ffmpeg electron/resources/ffmpeg/*/ffprobe`
+  first.
+- electron-builder signs them with the app as notarization asks (every
+  program in it, with the hardened runtime, a timestamp and
+  `entitlementsInherit`), and a universal app keeps both folders as they
+  are (`x64ArchFiles`). The workflow runs them signed that way, ad hoc; a
+  notarized release with them hasn't been made yet. On Windows, with a
+  signing certificate set, electron-builder signs each `.exe` it copies
+  into `resources`: these two like Reticulum's.
 
 ### Sources
 
