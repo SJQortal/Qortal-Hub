@@ -371,10 +371,14 @@ async function main() {
     pkgConfig = 'pkgconf';
   }
 
+  // Where each part's source was unpacked, for its licence files.
+  const sourceDirs = {};
+
   // libopus (the Opus writer: ffmpeg's own is experimental). Its neural
   // extras (DRED, deep PLC, OSCE) stay off, as by default.
   {
     const dir = freshUnpack(await fetchSource('opus', srcDir), buildDir);
+    sourceDirs.opus = dir;
     const flags = [
       `--prefix=${prefix}`,
       '--enable-static',
@@ -422,6 +426,7 @@ async function main() {
         ? { ...env, PATH: `${ninjaDir}${path.delimiter}${env.PATH}` }
         : env;
       const dir = freshUnpack(await fetchSource('dav1d', srcDir), buildDir);
+      sourceDirs.dav1d = dir;
       const setup = [
         'setup',
         'build',
@@ -469,6 +474,7 @@ async function main() {
       );
     }
     const dir = freshUnpack(await fetchSource('svtav1', srcDir), buildDir);
+    sourceDirs.svtav1 = dir;
     const flags = [
       '-S',
       '.',
@@ -636,9 +642,6 @@ async function main() {
   const linkedIn = platform === 'linux' ? linkedLibraryVersions(env) : null;
   // Each part's licence goes beside the programs (a missing one stops the
   // build), with a NOTICE.txt saying what they are and where the source is.
-  const svtDir = path.join(buildDir, `SVT-AV1-v${SOURCES.svtav1.version}`);
-  const opusDir = path.join(buildDir, `opus-${SOURCES.opus.version}`);
-  const dav1dDir = path.join(buildDir, `dav1d-${SOURCES.dav1d.version}`);
   const parts = [
     {
       name: 'ffmpeg',
@@ -655,15 +658,15 @@ async function main() {
       licence:
         'BSD-3-Clause-Clear, with the Alliance for Open Media Patent License 1.0',
       files: [
-        [svtDir, 'LICENSE.md', 'svtav1-LICENSE.md'],
-        [svtDir, 'PATENTS.md', 'svtav1-PATENTS.md'],
+        [sourceDirs.svtav1, 'LICENSE.md', 'svtav1-LICENSE.md'],
+        [sourceDirs.svtav1, 'PATENTS.md', 'svtav1-PATENTS.md'],
       ],
     },
     {
       name: 'opus',
       title: `Opus ${SOURCES.opus.version} (libopus)`,
       licence: 'BSD-3-Clause',
-      files: [[opusDir, 'COPYING', 'opus-COPYING']],
+      files: [[sourceDirs.opus, 'COPYING', 'opus-COPYING']],
     },
     ...(withDav1d
       ? [
@@ -671,7 +674,7 @@ async function main() {
             name: 'dav1d',
             title: `dav1d ${SOURCES.dav1d.version}`,
             licence: 'BSD-2-Clause',
-            files: [[dav1dDir, 'COPYING', 'dav1d-COPYING']],
+            files: [[sourceDirs.dav1d, 'COPYING', 'dav1d-COPYING']],
           },
         ]
       : []),
