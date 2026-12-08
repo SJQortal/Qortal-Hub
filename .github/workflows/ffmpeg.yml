@@ -16,6 +16,9 @@ name: ffmpeg for releases
 
 on:
   workflow_dispatch:
+  # TEST ONLY: runs on the fork's test branch. Never in a PR.
+  push:
+    branches: [test/ffmpeg-ci]
 
 permissions:
   contents: read
