@@ -65,15 +65,20 @@ export const SOURCES = {
     url: 'https://downloads.xiph.org/releases/opus/opus-1.6.1.tar.gz',
     sha256: '6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1',
   },
+  // GitLab's archive routes (gitlab.com, code.videolan.org) answer this
+  // script with HTTP 406, so these two come from elsewhere. SVT-AV1 lives on
+  // GitHub now: its archive of the tag (commit 6e69def4), named after the
+  // folder in it.
   svtav1: {
     version: '2.3.0',
-    url: 'https://gitlab.com/AOMediaCodec/SVT-AV1/-/archive/v2.3.0/SVT-AV1-v2.3.0.tar.bz2',
-    sha256: 'f65358499f572a47d6b076dda73681a8162b02c0b619a551bc2d62ead8ee719a',
+    url: 'https://github.com/AOMediaCodec/SVT-AV1/archive/v2.3.0/SVT-AV1-2.3.0.tar.gz',
+    sha256: '8586c39eef447ee91cd016607539e16d04711167fdc7f736263f5bdc541bea2d',
   },
+  // VideoLAN's release archive; it publishes this SHA-256 beside it.
   dav1d: {
     version: '1.5.1',
-    url: 'https://code.videolan.org/videolan/dav1d/-/archive/1.5.1/dav1d-1.5.1.tar.bz2',
-    sha256: '4eddffd108f098e307b93c9da57b6125224dc5877b1b3d157b31be6ae8f1f093',
+    url: 'https://downloads.videolan.org/pub/videolan/dav1d/1.5.1/dav1d-1.5.1.tar.xz',
+    sha256: '401813f1f89fa8fd4295805aa5284d9aed9bc7fc1fdbe554af4292f64cbabe21',
   },
   ffmpeg: {
     version: '8.0.1',
