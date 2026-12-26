@@ -1,11 +1,22 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../../../i18n/i18n';
 import { QORTINO_MODEL } from '../../../qortinoAgent/manifest';
 import {
+  ensureQortinoModel,
+  resetQortinoModelSessionForTests,
+} from '../../../qortinoAgent/modelSession';
+import {
   getQortinoSettings,
   resetQortinoSettingsForTests,
 } from '../../../qortinoAgent/settings';
+import type { QortinoLoadResult } from '../../../qortinoAgent/qortinoLlm';
 import { QortinoSettingsSection } from './QortinoSettingsSection';
 
 const INSTALL = {
@@ -30,6 +41,8 @@ function renderSection(
 
 describe("Qortino's settings", () => {
   afterEach(() => {
+    delete window.qortinoLlm;
+    resetQortinoModelSessionForTests();
     resetQortinoSettingsForTests();
     localStorage.clear();
   });
@@ -62,6 +75,72 @@ describe("Qortino's settings", () => {
     expect(screen.getByRole('button', { name: 'Short' })).toHaveAttribute(
       'aria-pressed',
       'true'
+    );
+  });
+
+  describe('what the model runs on now', () => {
+    let modelLost: () => void;
+    /** Load a model with this many of its 49 layers on the graphics card. */
+    const load = async (
+      gpuLayers: number,
+      offCard?: QortinoLoadResult['offCard']
+    ) => {
+      window.qortinoLlm = {
+        loadModel: async () => ({
+          loaded: true,
+          path: '/m/a.gguf',
+          gpu: gpuLayers ? 'vulkan' : false,
+          gpuLayers,
+          totalLayers: 49,
+          offCard,
+        }),
+        on: (_event: string, listener: () => void) => {
+          modelLost = listener;
+          return () => undefined;
+        },
+      } as unknown as typeof window.qortinoLlm;
+      await act(() => ensureQortinoModel({ path: '/m/a.gguf', nCtx: 4096 }));
+    };
+    const line = () => screen.getByRole('status').textContent;
+
+    it('says nothing until a model is loaded, or once it is gone', async () => {
+      renderSection();
+      expect(line()).toBe('');
+      await load(49);
+      expect(line()).toBe('Running on the graphics card now.');
+      act(() => modelLost());
+      expect(line()).toBe('');
+    });
+
+    it.each([
+      [
+        20,
+        undefined,
+        'Running partly on the graphics card now, the rest on the processor.',
+      ],
+      [0, undefined, 'Running on the processor now.'],
+      [
+        0,
+        'no_card',
+        "Running on the processor now: Hub found no graphics card it can use. On Windows and Linux it needs the card's Vulkan driver.",
+      ],
+      [
+        0,
+        'no_room',
+        'Running on the processor now: the graphics card has too little free memory for this model.',
+      ],
+      [
+        0,
+        'failed',
+        'Running on the processor now: the model did not start on the graphics card. Switch this off and on to try again.',
+      ],
+    ] as const)(
+      'with %i layers on the card (%s)',
+      async (layers, why, text) => {
+        renderSection();
+        await load(layers, why);
+        expect(line()).toBe(text);
+      }
     );
   });
 

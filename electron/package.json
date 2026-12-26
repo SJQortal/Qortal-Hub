@@ -27,7 +27,7 @@
   },
   "main": "build/src/index.js",
   "scripts": {
-    "build": "npm run build:wallet && tsc && npm run build:qapp-preload && electron-rebuild",
+    "build": "npm run build:wallet && tsc && npm run build:qapp-preload && npm run build:qortino-memory && electron-rebuild",
     "test:reticulum-chat-worker": "npm run build && electron ./scripts/test-reticulum-chat-worker.cjs",
     "test:main-window-security": "tsc && npm run build:qapp-preload && electron ./scripts/test-main-window-security.cjs",
     "test:qapp-network-policy": "tsc && npm run build:qapp-preload && electron ./scripts/test-qapp-network-policy.cjs",
@@ -55,6 +55,7 @@
     "build:ffmpeg": "node ./scripts/build-ffmpeg.mjs",
     "generate:mesh-network-identity": "python3 -c \"import RNS; RNS.Identity().to_file('resources/mesh-network.identity')\"",
     "build:qapp-preload": "node ./scripts/build-qapp-preload.mjs",
+    "build:qortino-memory": "node ./scripts/build-qortino-memory.mjs",
     "test:qapp-binary": "tsc && npm run build:qapp-preload && electron ./scripts/test-qapp-binary.cjs",
     "test:reticulum-resource-open": "electron ./scripts/test-reticulum-resource-open.cjs",
     "build:wallet": "node ./scripts/build-wallet-engine.mjs"

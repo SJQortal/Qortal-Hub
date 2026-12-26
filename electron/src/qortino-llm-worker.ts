@@ -8,8 +8,12 @@
  * conversation; llama.cpp keeps what it read last time, so only the new part
  * of the prompt is read again.
  */
+import { loadQortinoMemory, modelPlacement } from './qortino-llm-memory';
 import {
+  loadFailedMessage,
   QORTINO_WORKER_EVENT,
+  type QortinoModelPlacement,
+  type QortinoOffCardReason,
   type QortinoWorkerReply,
   type QortinoWorkerRequest,
 } from './qortino-llm-protocol';
@@ -21,6 +25,10 @@ type ParentPort = {
 
 const parentPort = (process as unknown as { parentPort?: ParentPort })
   .parentPort;
+
+// Before the engine is imported: its libraries look their memory functions up
+// as they are loaded.
+const memory = loadQortinoMemory();
 
 // node-llama-cpp is an ES module; tsc would turn a plain import() into
 // require() for this CommonJS build.
@@ -35,8 +43,7 @@ type Loaded = {
   context: any;
   sequence: any;
   chat: any;
-  gpu: string | false;
-  gpuLayers: number;
+  placement: QortinoModelPlacement;
   /** Asked for with the graphics card allowed ('auto') or not (false). */
   wantGpu: 'auto' | false;
 };
@@ -72,6 +79,16 @@ async function getLlama(): Promise<any> {
   return llama;
 }
 
+/**
+ * At once when a model did not open: the engine waits forever for what it
+ * failed to open, once that was garbage collected.
+ */
+async function disposeLlama(): Promise<void> {
+  const current = llama;
+  llama = null;
+  await current?.dispose?.().catch(() => undefined);
+}
+
 async function disposeLoaded(): Promise<void> {
   const current = loaded;
   loaded = null;
@@ -80,17 +97,106 @@ async function disposeLoaded(): Promise<void> {
   await current.model?.dispose?.().catch(() => undefined);
 }
 
-async function loadModel(args: {
-  path: string;
-  nCtx?: number;
-  gpu?: boolean;
-}): Promise<{
+/** Why this engine puts none of a model on the graphics card. */
+async function reasonOffCard(instance: any): Promise<QortinoOffCardReason> {
+  if (instance.gpu === false) return 'no_card';
+  // The engine for graphics cards also starts on a computer without one.
+  const vram = await instance.getVramState().catch(() => null);
+  return vram?.total === 0 ? 'no_card' : 'no_room';
+}
+
+type Opened = { model: any; context: any };
+
+/** Tokens of conversation when the memory is short. */
+const SMALL_WINDOW = 2048;
+
+/** The engine measured what is free, and it is not enough. */
+function isOutOfRoom(error: unknown): boolean {
+  return error instanceof lib.InsufficientMemoryError;
+}
+
+function loadFile(
+  instance: any,
+  modelPath: string,
+  options: object = {}
+): Promise<any> {
+  return instance.loadModel({
+    modelPath,
+    onLoadProgress: (percent: number) =>
+      emit('progress', { stage: 'load', detail: '', percent }),
+    ...options,
+  });
+}
+
+/** A model without its conversation is let go of: another try needs the room. */
+async function withContext(model: any, contextSize: number): Promise<Opened> {
+  try {
+    return { model, context: await model.createContext({ contextSize }) };
+  } catch (error) {
+    await model.dispose().catch(() => undefined);
+    throw error;
+  }
+}
+
+/**
+ * The engine puts as many layers on the card as its free memory takes, also
+ * when that leaves too little for the conversation: fewer layers then. Other
+ * programs' share of the card is not counted as free.
+ */
+async function openOnCard(
+  instance: any,
+  modelPath: string,
+  nCtx: number
+): Promise<Opened> {
+  try {
+    return await withContext(await loadFile(instance, modelPath), nCtx);
+  } catch (error) {
+    if (!isOutOfRoom(error)) throw error;
+    const gpuLayers = { fitContext: { contextSize: nCtx } };
+    return withContext(
+      await loadFile(instance, modelPath, { gpuLayers }),
+      nCtx
+    );
+  }
+}
+
+/** With too little memory for the whole window, a smaller one still answers. */
+async function openOnProcessor(
+  instance: any,
+  modelPath: string,
+  nCtx: number
+): Promise<Opened> {
+  const model = await loadFile(instance, modelPath);
+  try {
+    return await withContext(model, nCtx);
+  } catch (error) {
+    if (nCtx <= SMALL_WINDOW) throw error;
+    return withContext(await loadFile(instance, modelPath), SMALL_WINDOW);
+  }
+}
+
+type LoadArgs = { path: string; nCtx?: number; gpu?: boolean };
+type LoadReply = {
   loaded: boolean;
   path: string;
   loadMs: number;
-  gpu: string | false;
-  gpuLayers: number;
-}> {
+} & QortinoModelPlacement;
+
+async function loadModel(args: LoadArgs): Promise<LoadReply> {
+  // One an earlier load got around is not this one's.
+  memory?.refusedBlock();
+  try {
+    return await openModel(args);
+  } catch (error) {
+    // The engine only says that the model failed to load.
+    const refused = memory?.refusedBlock();
+    if (!refused) throw error;
+    const [needed, free] = refused;
+    throw new Error(loadFailedMessage({ reason: 'memory', needed, free }));
+  }
+}
+
+async function openModel(args: LoadArgs): Promise<LoadReply> {
   const nCtx = Math.max(512, Math.min(32_768, args.nCtx ?? 4096));
   const wantGpu = args.gpu === false ? false : 'auto';
   if (
@@ -103,50 +209,40 @@ async function loadModel(args: {
       loaded: true,
       path: args.path,
       loadMs: 0,
-      gpu: loaded.gpu,
-      gpuLayers: loaded.gpuLayers,
+      ...loaded.placement,
     };
   }
   const startedAt = Date.now();
   await disposeLoaded();
-  if (llama && llamaGpu !== wantGpu) {
-    await llama.dispose?.().catch(() => undefined);
-    llama = null;
-  }
+  if (llamaGpu !== wantGpu) await disposeLlama();
   llamaGpu = wantGpu;
   emit('progress', { stage: 'load', detail: '', percent: 0 });
 
   let instance = await getLlama();
-  let model: any;
+  let offCard: QortinoOffCardReason | undefined;
+  let opened: Opened;
   try {
-    model = await instance.loadModel({
-      modelPath: args.path,
-      onLoadProgress: (percent: number) =>
-        emit('progress', { stage: 'load', detail: '', percent }),
-    });
+    try {
+      opened =
+        instance.gpu === false
+          ? await openOnProcessor(instance, args.path, nCtx)
+          : await openOnCard(instance, args.path, nCtx);
+    } catch (error) {
+      // Not enough graphics memory, or a driver that would not take it: the
+      // processor can still run it.
+      if (instance.gpu === false) throw error;
+      await disposeLlama();
+      llamaGpu = false;
+      offCard = isOutOfRoom(error) ? 'no_room' : 'failed';
+      instance = await getLlama();
+      opened = await openOnProcessor(instance, args.path, nCtx);
+    }
   } catch (error) {
-    // Not enough graphics memory, or a driver that would not take it: the
-    // processor can still run it.
-    if (instance.gpu === false) throw error;
-    await instance.dispose?.().catch(() => undefined);
-    llama = null;
-    llamaGpu = false;
-    instance = await getLlama();
-    model = await instance.loadModel({ modelPath: args.path });
+    await disposeLlama();
+    throw error;
   }
-
-  let context: any;
-  try {
-    context = await model.createContext({ contextSize: nCtx });
-  } catch (error) {
-    // Too little memory for the whole window: a smaller one still answers.
-    context = await model
-      .createContext({ contextSize: Math.min(nCtx, 2048) })
-      .catch(async () => {
-        await model.dispose().catch(() => undefined);
-        throw error;
-      });
-  }
+  if (wantGpu === 'auto') offCard ??= await reasonOffCard(instance);
+  const { model, context } = opened;
   const sequence = context.getSequence();
   const chat = new lib.LlamaChat({ contextSequence: sequence });
   loaded = {
@@ -156,16 +252,14 @@ async function loadModel(args: {
     context,
     sequence,
     chat,
-    gpu: instance.gpu,
-    gpuLayers: Number(model.gpuLayers) || 0,
+    placement: modelPlacement(instance.gpu, model, offCard),
     wantGpu,
   };
   return {
     loaded: true,
     path: args.path,
     loadMs: Date.now() - startedAt,
-    gpu: loaded.gpu,
-    gpuLayers: loaded.gpuLayers,
+    ...loaded.placement,
   };
 }
 
@@ -304,8 +398,8 @@ async function unload(): Promise<void> {
 function info(): Record<string, unknown> {
   return {
     loadedPath: loaded?.path ?? null,
-    gpu: loaded?.gpu ?? llama?.gpu ?? null,
-    gpuLayers: loaded?.gpuLayers ?? 0,
+    gpu: loaded?.placement.gpu ?? llama?.gpu ?? null,
+    gpuLayers: loaded?.placement.gpuLayers ?? 0,
   };
 }
 

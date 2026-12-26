@@ -1500,6 +1500,12 @@
       "rename_chat": "Renomear conversa",
       "unpin": "Desafixar conversa"
     },
+    "model_error": {
+      "crashed": "O modelo travou durante o carregamento (código {{code}}).",
+      "killed": "O sistema encerrou o modelo, provavelmente porque a memória acabou. Feche outros programas ou escolha um modelo menor.",
+      "memory": "Este modelo precisa de cerca de {{needed}} de memória livre no processador, e há {{free}} livres. Feche outros programas ou escolha um modelo menor.",
+      "stopped": "O modelo parou enquanto respondia. Pergunte de novo para iniciá-lo."
+    },
     "models": {
       "add_file": "Adicionar um arquivo de modelo…",
       "cancel_download": "Parar o download",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Respostas muito mais rápidas na maioria dos computadores. Desative se o Qortino travar ou se a tela engasgar enquanto ele escreve.",
-        "label": "Usar a placa de vídeo"
+        "label": "Usar a placa de vídeo",
+        "on_card": "Rodando agora na placa de vídeo.",
+        "on_processor": "Rodando agora no processador.",
+        "on_processor_failed": "Rodando agora no processador: o modelo não iniciou na placa de vídeo. Desative e ative esta opção para tentar de novo.",
+        "on_processor_no_card": "Rodando agora no processador: o Hub não encontrou uma placa de vídeo que possa usar. No Windows e no Linux, ele precisa do driver Vulkan da placa.",
+        "on_processor_no_room": "Rodando agora no processador: a placa de vídeo tem pouca memória livre para este modelo.",
+        "on_split": "Rodando agora em parte na placa de vídeo e o resto no processador."
       },
       "keep_ready": {
         "hint": "Mantido pronto, o Qortino responde na hora, mas ocupa cerca de 3 GB de memória.",

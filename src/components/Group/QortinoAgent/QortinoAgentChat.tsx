@@ -99,6 +99,10 @@ import {
 } from '../../../qortinoAgent/answerReport';
 import { QortinoReportDialog } from './QortinoReportDialog';
 import {
+  MODEL_NOT_LOADED,
+  qortinoModelErrorText,
+} from '../../../qortinoAgent/loadError';
+import {
   ensureQortinoModel,
   forgetQortinoModel,
   markQortinoBusy,
@@ -127,6 +131,7 @@ import {
 } from '../../../qortinoAgent/pendingQuestion';
 import {
   QORTINO_TEXT_FONT_SIZE,
+  getQortinoSettings,
   useQortinoSettings,
 } from '../../../qortinoAgent/settings';
 
@@ -896,7 +901,7 @@ export function QortinoAgentChat({
         if (assistantIdRef.current !== assistantId) return;
         // The model process went away: complete() rejects with the same
         // words, and the retry below streams into this listener afresh.
-        if (event.error === 'Model is not loaded') return;
+        if (event.error === MODEL_NOT_LOADED) return;
         if (event.error && event.error !== 'cancelled') {
           setStatusError(event.error);
         }
@@ -932,7 +937,7 @@ export function QortinoAgentChat({
         } catch (e) {
           // The model went away under us (memory pressure, a lost load):
           // load it again and retry once.
-          if (errorText(e) !== 'Model is not loaded' || !model.path) {
+          if (errorText(e) !== MODEL_NOT_LOADED || !model.path) {
             throw e;
           }
           // Stopped, or the chat closed: no model is loaded for a reply
@@ -947,7 +952,8 @@ export function QortinoAgentChat({
           await ensureQortinoModel({
             path: model.path,
             nCtx: model.contextTokens,
-            gpu: settings.useGpu,
+            // As it is now: the switch may have moved during the answer.
+            gpu: getQortinoSettings().useGpu,
           });
           stopped();
           // What the lost attempt wrote is not part of the new answer.
@@ -981,7 +987,6 @@ export function QortinoAgentChat({
       model.isQortino,
       model.path,
       replyTokens,
-      settings.useGpu,
       systemPrompt,
       updateBubble,
     ]
@@ -1520,7 +1525,9 @@ export function QortinoAgentChat({
             <Typography
               sx={{ color: theme.palette.error.main, fontSize: '0.88rem' }}
             >
-              {t('core:qortino_agent.chat.load_failed', { error: modelError })}
+              {t('core:qortino_agent.chat.load_failed', {
+                error: qortinoModelErrorText(modelError, t),
+              })}
             </Typography>
             <Button
               size="small"
@@ -1883,7 +1890,7 @@ export function QortinoAgentChat({
           <Typography
             sx={{ color: theme.palette.error.main, fontSize: '0.85rem', mt: 1 }}
           >
-            {statusError}
+            {qortinoModelErrorText(statusError, t)}
           </Typography>
         )}
       </Box>

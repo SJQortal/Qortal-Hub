@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const llm = vi.hoisted(() => ({
   loadModel: vi.fn(async () => ({ loaded: true, path: 'p' })),
   unload: vi.fn(async () => undefined),
+  addListener: vi.fn(async () => ({ remove: async () => undefined })),
   warmup: vi.fn(async () => ({ ok: true })),
 }));
 const install = vi.hoisted(() => ({

@@ -1500,6 +1500,12 @@
       "rename_chat": "Chat umbenennen",
       "unpin": "Chat lösen"
     },
+    "model_error": {
+      "crashed": "Das Modell ist beim Laden abgestürzt (Code {{code}}).",
+      "killed": "Das System hat das Modell beendet, wahrscheinlich weil der Arbeitsspeicher voll war. Schließe andere Programme oder wähle ein kleineres Modell.",
+      "memory": "Dieses Modell braucht auf dem Prozessor etwa {{needed}} freien Arbeitsspeicher, frei sind {{free}}. Schließe andere Programme oder wähle ein kleineres Modell.",
+      "stopped": "Das Modell hat beim Antworten angehalten. Frag noch einmal, um es neu zu starten."
+    },
     "models": {
       "add_file": "Modelldatei hinzufügen…",
       "cancel_download": "Download stoppen",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Auf den meisten Computern viel schnellere Antworten. Schalte es aus, wenn Qortino abstürzt oder der Bildschirm ruckelt, während er schreibt.",
-        "label": "Grafikkarte verwenden"
+        "label": "Grafikkarte verwenden",
+        "on_card": "Läuft gerade auf der Grafikkarte.",
+        "on_processor": "Läuft gerade auf dem Prozessor.",
+        "on_processor_failed": "Läuft gerade auf dem Prozessor: Das Modell ist auf der Grafikkarte nicht gestartet. Schalte dies aus und wieder ein, um es erneut zu versuchen.",
+        "on_processor_no_card": "Läuft gerade auf dem Prozessor: Hub hat keine Grafikkarte gefunden, die es nutzen kann. Unter Windows und Linux braucht es den Vulkan-Treiber der Karte.",
+        "on_processor_no_room": "Läuft gerade auf dem Prozessor: Die Grafikkarte hat zu wenig freien Speicher für dieses Modell.",
+        "on_split": "Läuft gerade teils auf der Grafikkarte, der Rest auf dem Prozessor."
       },
       "keep_ready": {
         "hint": "Bereitgehalten antwortet Qortino sofort, belegt aber etwa 3 GB Arbeitsspeicher.",

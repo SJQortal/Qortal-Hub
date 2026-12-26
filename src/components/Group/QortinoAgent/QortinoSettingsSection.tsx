@@ -17,6 +17,7 @@ import {
   formatBytes,
   qortinoLayoutForPath,
 } from '../../../qortinoAgent/manifest';
+import { useQortinoModelDevice } from '../../../qortinoAgent/modelSession';
 import {
   QORTINO_ANSWER_LENGTHS,
   QORTINO_KEEP_READY,
@@ -280,6 +281,7 @@ export function QortinoSettingsSection({
   const theme = useTheme();
   const { t } = useTranslation(['core']);
   const settings = useQortinoSettings();
+  const device = useQortinoModelDevice();
   const [confirming, setConfirming] = useState<'chats' | 'remove' | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
@@ -345,12 +347,20 @@ export function QortinoSettingsSection({
           }
           onChange={(keepReady) => updateQortinoSettings({ keepReady })}
         />
-        <Toggle
-          label={t('core:qortino_agent.settings.gpu.label')}
-          hint={t('core:qortino_agent.settings.gpu.hint')}
-          checked={settings.useGpu}
-          onChange={(useGpu) => updateQortinoSettings({ useGpu })}
-        />
+        <Box>
+          <Toggle
+            label={t('core:qortino_agent.settings.gpu.label')}
+            hint={t('core:qortino_agent.settings.gpu.hint')}
+            checked={settings.useGpu}
+            onChange={(useGpu) => updateQortinoSettings({ useGpu })}
+          />
+          <Typography
+            role="status"
+            sx={{ fontSize: '0.72rem', lineHeight: 1.35, mt: 0.5 }}
+          >
+            {device ? t(`core:qortino_agent.settings.gpu.on_${device}`) : null}
+          </Typography>
+        </Box>
       </QortinoSettingsGroup>
       <QortinoSettingsGroup title={t('core:qortino_agent.settings.data')}>
         {confirming === 'chats' ? (

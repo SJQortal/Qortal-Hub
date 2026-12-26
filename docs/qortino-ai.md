@@ -75,16 +75,47 @@ Electron main
     │  utilityProcess messages (qortino-llm-protocol.ts)
 Model process
   electron/src/qortino-llm-worker.ts  node-llama-cpp (llama.cpp)
+  electron/src/qortino-llm-memory.ts  Linux memory library, what a model runs on
 ```
 
 - **The model runs in an Electron utility process**, started on the first
   load and stopped on unload. A model that makes llama.cpp abort takes that
-  process down, not Hub; the chat sees "Model is not loaded" and loads again.
-  A crash while loading on the graphics card switches to the processor.
+  process down, not Hub. While answering, the chat sees "Model is not loaded"
+  and loads again. A crash while loading on the graphics card is followed by a
+  load on the processor, and the model stays there until Hub restarts, "Use the
+  graphics card" is switched off and on, or a load on the processor fails too.
+  A load that crashed, was ended by the system or needs more memory than is
+  free says so in its error (`loadFailedMessage` in `qortino-llm-protocol.ts`),
+  and the page translates it (`loadError.ts`); the engine's other errors are
+  shown as they come. The settings say what the loaded model runs on, and why
+  it is not on the graphics card: no card the engine can use, too little free
+  memory on it, or a failed load. When the process ends by itself, the page
+  hears `modelLost` and forgets the model.
+- **A shared graphics card:** before each load the engine reads how much of the
+  card's memory is free, other programs' use included, and keeps a part of it
+  spare. When the layers it picks leave no room for the conversation, the model
+  is loaded again with fewer layers, and on the processor when even that does
+  not fit.
+- **After a load that failed** the worker lets go of the engine at once.
+  node-llama-cpp keeps count of what it failed to open, and once that was
+  garbage collected, its `dispose()` never ends.
+- **Memory on Linux:** Electron's own `malloc` ends the process on a block
+  over 1 GiB, and llama.cpp asks for one when it rearranges a model's weights
+  for the processor, as it does with Qortino's own. `electron/native/qortino-memory`
+  is a small C library that takes over the engine's two memory functions and
+  gets the pages from the system instead. It refuses a block over 1 GiB that is
+  bigger than the free memory, as the system would otherwise end programs to
+  make room; the page then says how much the model needs. The engine's Intel AMX
+  buffer can't work with this memory, so it is switched off, and those
+  processors use AVX-512. `npm run build` in `electron/` compiles the library
+  (it needs a C compiler; without one the build goes on, and only the graphics
+  card works), and `afterPack.js` stops a Linux package that lacks it or whose
+  engine no longer has the functions it takes over.
 - **Engine:** [node-llama-cpp](https://github.com/withcatai/node-llama-cpp)
   (MIT) with its prebuilt llama.cpp binaries: Metal on macOS, Vulkan or the
   processor on Windows and Linux. CUDA builds are left out of the packages
-  (several hundred MB); Vulkan runs on NVIDIA cards too. The `.so`/`.node`
+  (several hundred MB); Vulkan runs on NVIDIA cards too, with NVIDIA's Vulkan
+  driver installed (a compute-only driver has none). The `.so`/`.node`
   files are unpacked from the asar (`electron-builder.config*.json`).
   On Linux, the bundled Qortino model engine requires glibc 2.34 or newer
   and libstdc++ with `GLIBCXX_3.4.30`. The stock system libraries on

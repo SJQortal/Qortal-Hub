@@ -1500,6 +1500,12 @@
       "rename_chat": "Rinomina chat",
       "unpin": "Rilascia chat"
     },
+    "model_error": {
+      "crashed": "Il modello si è bloccato durante il caricamento (codice {{code}}).",
+      "killed": "Il sistema ha fermato il modello, probabilmente perché la memoria era esaurita. Chiudi altri programmi o scegli un modello più piccolo.",
+      "memory": "Questo modello ha bisogno di circa {{needed}} di memoria libera sul processore, e ce ne sono {{free}} liberi. Chiudi altri programmi o scegli un modello più piccolo.",
+      "stopped": "Il modello si è fermato mentre rispondeva. Chiedi di nuovo per riavviarlo."
+    },
     "models": {
       "add_file": "Aggiungi un file di modello…",
       "cancel_download": "Interrompi il download",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Risposte molto più veloci sulla maggior parte dei computer. Disattivala se Qortino si blocca o se lo schermo scatta mentre scrive.",
-        "label": "Usa la scheda grafica"
+        "label": "Usa la scheda grafica",
+        "on_card": "Ora è in esecuzione sulla scheda grafica.",
+        "on_processor": "Ora è in esecuzione sul processore.",
+        "on_processor_failed": "Ora è in esecuzione sul processore: il modello non si è avviato sulla scheda grafica. Disattiva e riattiva questa opzione per riprovare.",
+        "on_processor_no_card": "Ora è in esecuzione sul processore: Hub non ha trovato una scheda grafica utilizzabile. Su Windows e Linux serve il driver Vulkan della scheda.",
+        "on_processor_no_room": "Ora è in esecuzione sul processore: la scheda grafica ha troppo poca memoria libera per questo modello.",
+        "on_split": "Ora è in esecuzione in parte sulla scheda grafica, il resto sul processore."
       },
       "keep_ready": {
         "hint": "Tenuto pronto, Qortino risponde subito ma occupa circa 3 GB di memoria.",

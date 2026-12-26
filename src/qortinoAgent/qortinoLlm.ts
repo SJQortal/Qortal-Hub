@@ -81,6 +81,7 @@ export type QortinoListenerHandle = { remove: () => Promise<void> };
 type QortinoEvents = {
   token: QortinoTokenEvent;
   progress: QortinoProgressEvent;
+  modelLost: Record<string, never>;
   downloadProgress: QortinoDownloadProgressEvent;
   verifyProgress: QortinoVerifyProgressEvent;
 };
@@ -89,8 +90,13 @@ export type QortinoLoadResult = {
   loaded: boolean;
   path: string;
   loadMs?: number;
+  /** 'vulkan', 'metal' or 'cuda'; false when it runs on the processor. */
   gpu?: string | false;
+  /** Layers on the graphics card, of `totalLayers`. */
   gpuLayers?: number;
+  totalLayers?: number;
+  /** Why a model allowed on the graphics card is not on it. */
+  offCard?: 'no_card' | 'no_room' | 'failed';
 };
 
 /** What the preload exposes (electron/src/preload.ts, `qortinoLlm`). */

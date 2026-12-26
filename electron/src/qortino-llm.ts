@@ -18,7 +18,9 @@ import { myCapacitorApp } from '.';
 import { requireMainWindowSender } from './main-window-policy';
 import { sessionHop } from './qortino-llm-net';
 import {
+  loadFailedMessage,
   QORTINO_RENDERER_EVENT_CHANNEL,
+  type QortinoModelPlacement,
   type QortinoRendererEventName,
   type QortinoWorkerOp,
   type QortinoWorkerReply,
@@ -86,10 +88,21 @@ type Pending = {
   op: QortinoWorkerOp;
   resolve: (value: unknown) => void;
   reject: (reason: Error) => void;
-  /** The model a load is for (to remember one that crashed on the graphics card). */
-  modelPath?: string;
-  gpu?: boolean;
 };
+
+/** The model process ended with this call still waiting. */
+class ModelProcessEnded extends Error {
+  constructor(
+    readonly code: number,
+    /** Not ended by Hub itself. */
+    readonly died: boolean,
+    /** This call was the one it died in, not one waiting behind it. */
+    readonly wasRunning: boolean
+  ) {
+    // The chat loads the model again when it hears this.
+    super('Model is not loaded');
+  }
+}
 
 let worker: UtilityProcess | null = null;
 let nextId = 0;
@@ -129,7 +142,8 @@ function startWorker(): UtilityProcess {
     if (worker === child) sendToHub(message.event, message.payload);
   });
   child.on('exit', (code) => {
-    if (worker === child) worker = null;
+    const died = worker === child;
+    if (died) worker = null;
     pendingByWorker.delete(child);
     const interrupted = entries.size > 0;
     // Calls run one after another: the first one still waiting (a cancel
@@ -137,20 +151,12 @@ function startWorker(): UtilityProcess {
     const running = [...entries.values()].find(
       (entry) => entry.op !== 'cancel'
     );
-    if (
-      running?.op === 'load' &&
-      running.gpu !== false &&
-      running.modelPath &&
-      code !== 0
-    ) {
-      // Next time this model runs on the processor.
-      cpuOnlyModels.add(running.modelPath);
-    }
     for (const entry of entries.values()) {
-      // The chat loads the model again when it hears this.
-      entry.reject(new Error('Model is not loaded'));
+      entry.reject(new ModelProcessEnded(code, died, entry === running));
     }
     entries.clear();
+    // A load under way is answered by loadModel, which may repeat it.
+    if (died && running?.op !== 'load') sendToHub('modelLost', {});
     if (interrupted) {
       sendToHub('token', {
         token: '',
@@ -169,17 +175,80 @@ function callWorker<T>(op: QortinoWorkerOp, args?: unknown): Promise<T> {
   }
   const child = startWorker();
   const id = `q${(nextId += 1)}`;
-  const load = args as { path?: string; gpu?: boolean } | undefined;
   return new Promise<T>((resolve, reject) => {
     pendingFor(child).set(id, {
       op,
       resolve: resolve as (value: unknown) => void,
       reject,
-      modelPath: op === 'load' ? load?.path : undefined,
-      gpu: load?.gpu,
     });
     child.postMessage({ id, op, args });
   });
+}
+
+type LoadResult = Partial<QortinoModelPlacement>;
+
+/** Bumped by every load and unload, so only the newest is ever repeated. */
+let loadTurn = 0;
+/** Tries for one load: behind a call that crashed, on the card, without it. */
+const MAX_LOAD_TRIES = 3;
+
+/**
+ * Ended by SIGKILL, on Linux what the system does to get memory back.
+ * Electron reports it as 9, not as the 137 a shell shows; a crash is 128 and
+ * more (132 for SIGILL).
+ */
+function wasKilledForMemory(code: number): boolean {
+  return process.platform === 'linux' && code === 9;
+}
+
+/**
+ * Load a model, on the graphics card when that is allowed. A model that takes
+ * its process down there is loaded again on the processor, and from then on
+ * only there.
+ */
+async function loadModel(
+  modelPath: string,
+  nCtx: number,
+  gpuAllowed: boolean
+): Promise<LoadResult> {
+  const turn = (loadTurn += 1);
+  // Switched off for this model: switched on again, the card gets another try.
+  if (!gpuAllowed) cpuOnlyModels.delete(modelPath);
+  for (let tries = 1; ; tries += 1) {
+    const onCard = gpuAllowed && !cpuOnlyModels.has(modelPath);
+    try {
+      const result = await callWorker<LoadResult>('load', {
+        path: modelPath,
+        nCtx,
+        gpu: onCard ? undefined : false,
+      });
+      // The process that loaded it was not told that the card failed.
+      return gpuAllowed && !onCard ? { ...result, offCard: 'failed' } : result;
+    } catch (error) {
+      if (!(error instanceof ModelProcessEnded)) {
+        // It fits nowhere now: the next load gives the card another try.
+        cpuOnlyModels.delete(modelPath);
+        throw error;
+      }
+      if (!error.died) throw error;
+      const killed = wasKilledForMemory(error.code);
+      const crashedOnCard = error.wasRunning && onCard && !killed;
+      if (crashedOnCard) cpuOnlyModels.add(modelPath);
+      // Unloaded or replaced meanwhile: nobody waits for this model.
+      if (turn !== loadTurn) throw error;
+      if ((crashedOnCard || !error.wasRunning) && tries < MAX_LOAD_TRIES) {
+        continue;
+      }
+      cpuOnlyModels.delete(modelPath);
+      throw new Error(
+        loadFailedMessage(
+          killed
+            ? { reason: 'killed' }
+            : { reason: 'crashed', code: error.code }
+        )
+      );
+    }
+  }
 }
 
 /**
@@ -187,6 +256,7 @@ function callWorker<T>(op: QortinoWorkerOp, args?: unknown): Promise<T> {
  * a load sent while the unload ran (Qortino opened again) keeps it alive.
  */
 async function unloadWorker(): Promise<void> {
+  loadTurn += 1;
   const child = worker;
   if (!child) return;
   await callWorker('unload');
@@ -445,13 +515,11 @@ export function registerQortinoLlmIpcHandlers(options: {
     if (!fs.existsSync(modelPath)) {
       throw new Error('The model file is missing');
     }
-    const gpu =
-      cpuOnlyModels.has(modelPath) || args.gpu === false ? false : undefined;
-    const result = await callWorker<{ gpu?: string | false }>('load', {
-      path: modelPath,
-      nCtx: Number(args.nCtx) || 4096,
-      gpu,
-    });
+    const result = await loadModel(
+      modelPath,
+      Number(args.nCtx) || 4096,
+      args.gpu !== false
+    );
     lastGpu = result?.gpu ?? null;
     return result;
   });

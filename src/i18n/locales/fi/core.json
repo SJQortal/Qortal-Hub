@@ -1500,6 +1500,12 @@
       "rename_chat": "Nimeä keskustelu uudelleen",
       "unpin": "Irrota keskustelu"
     },
+    "model_error": {
+      "crashed": "Malli kaatui latauksen aikana (koodi {{code}}).",
+      "killed": "Järjestelmä pysäytti mallin, todennäköisesti koska muisti loppui. Sulje muita ohjelmia tai valitse pienempi malli.",
+      "memory": "Tämä malli tarvitsee suorittimella noin {{needed}} vapaata muistia, ja vapaana on {{free}}. Sulje muita ohjelmia tai valitse pienempi malli.",
+      "stopped": "Malli pysähtyi kesken vastauksen. Kysy uudelleen, niin se käynnistyy."
+    },
     "models": {
       "add_file": "Lisää mallitiedosto…",
       "cancel_download": "Pysäytä lataus",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Paljon nopeammat vastaukset useimmissa tietokoneissa. Poista tämä käytöstä, jos Qortino kaatuu tai näyttö nykii sen kirjoittaessa.",
-        "label": "Käytä näytönohjainta"
+        "label": "Käytä näytönohjainta",
+        "on_card": "Toimii nyt näytönohjaimella.",
+        "on_processor": "Toimii nyt suorittimella.",
+        "on_processor_failed": "Toimii nyt suorittimella: malli ei käynnistynyt näytönohjaimella. Yritä uudelleen poistamalla tämä käytöstä ja ottamalla se taas käyttöön.",
+        "on_processor_no_card": "Toimii nyt suorittimella: Hub ei löytänyt näytönohjainta, jota se voi käyttää. Windowsissa ja Linuxissa se tarvitsee kortin Vulkan-ajurin.",
+        "on_processor_no_room": "Toimii nyt suorittimella: näytönohjaimessa on liian vähän vapaata muistia tälle mallille.",
+        "on_split": "Toimii nyt osittain näytönohjaimella, loput suorittimella."
       },
       "keep_ready": {
         "hint": "Valmiina pidetty Qortino vastaa heti, mutta varaa noin 3 Gt muistia.",

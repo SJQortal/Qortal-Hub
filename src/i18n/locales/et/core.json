@@ -1500,6 +1500,12 @@
       "rename_chat": "Nimeta vestlus ümber",
       "unpin": "Vabasta vestlus"
     },
+    "model_error": {
+      "crashed": "Mudel jooksis laadimisel kokku (kood {{code}}).",
+      "killed": "Süsteem peatas mudeli, tõenäoliselt sellepärast, et mälu sai otsa. Sulge teised programmid või vali väiksem mudel.",
+      "memory": "See mudel vajab protsessoril umbes {{needed}} vaba mälu, vaba on {{free}}. Sulge teised programmid või vali väiksem mudel.",
+      "stopped": "Mudel peatus vastamise ajal. Küsi uuesti, et see käivitada."
+    },
     "models": {
       "add_file": "Lisa mudelifail…",
       "cancel_download": "Peata allalaadimine",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Enamikus arvutites palju kiiremad vastused. Lülita see välja, kui Qortino jookseb kokku või ekraan hakib, kui ta kirjutab.",
-        "label": "Kasuta graafikakaarti"
+        "label": "Kasuta graafikakaarti",
+        "on_card": "Töötab praegu graafikakaardil.",
+        "on_processor": "Töötab praegu protsessoril.",
+        "on_processor_failed": "Töötab praegu protsessoril: mudel ei käivitunud graafikakaardil. Uuesti proovimiseks lülita see välja ja sisse.",
+        "on_processor_no_card": "Töötab praegu protsessoril: Hub ei leidnud graafikakaarti, mida saaks kasutada. Windowsis ja Linuxis on vaja kaardi Vulkani draiverit.",
+        "on_processor_no_room": "Töötab praegu protsessoril: graafikakaardil on selle mudeli jaoks liiga vähe vaba mälu.",
+        "on_split": "Töötab praegu osaliselt graafikakaardil, ülejäänu protsessoril."
       },
       "keep_ready": {
         "hint": "Valmis hoitud Qortino vastab kohe, kuid hoiab kinni umbes 3 GB mälu.",

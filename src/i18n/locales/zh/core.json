@@ -1500,6 +1500,12 @@
       "rename_chat": "重命名聊天",
       "unpin": "取消置顶"
     },
+    "model_error": {
+      "crashed": "模型在加载时崩溃（代码 {{code}}）。",
+      "killed": "系统停止了模型，很可能是因为内存不足。请关闭其他程序，或选择更小的模型。",
+      "memory": "在处理器上运行这个模型大约需要 {{needed}} 可用内存，目前可用 {{free}}。请关闭其他程序，或选择更小的模型。",
+      "stopped": "模型在回答时停止了。再问一次即可重新启动。"
+    },
     "models": {
       "add_file": "添加模型文件…",
       "cancel_download": "停止下载",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "在大多数电脑上回答会快得多。如果 Qortino 崩溃，或它输出时屏幕卡顿，请关闭此项。",
-        "label": "使用显卡"
+        "label": "使用显卡",
+        "on_card": "目前在显卡上运行。",
+        "on_processor": "目前在处理器上运行。",
+        "on_processor_failed": "目前在处理器上运行：模型未能在显卡上启动。关闭再打开此项即可重试。",
+        "on_processor_no_card": "目前在处理器上运行：Hub 没有找到可用的显卡。在 Windows 和 Linux 上需要显卡的 Vulkan 驱动。",
+        "on_processor_no_room": "目前在处理器上运行：显卡的可用内存不足以运行这个模型。",
+        "on_split": "目前一部分在显卡上运行，其余在处理器上运行。"
       },
       "keep_ready": {
         "hint": "保持就绪时 Qortino 会立即回答，但会占用约 3 GB 内存。",

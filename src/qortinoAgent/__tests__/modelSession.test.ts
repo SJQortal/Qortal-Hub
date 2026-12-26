@@ -1,9 +1,18 @@
+import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { QortinoLoadResult } from '../qortinoLlm';
 
 const llm = vi.hoisted(() => ({
-  loadModel: vi.fn(async () => ({ loaded: true, path: 'p' })),
+  loadModel: vi.fn(
+    async (): Promise<QortinoLoadResult> => ({ loaded: true, path: 'p' })
+  ),
   unload: vi.fn(async () => undefined),
   warmup: vi.fn(async () => ({ ok: true })),
+  modelLost: () => undefined as void,
+  addListener: vi.fn(async (_event: string, listener: () => void) => {
+    llm.modelLost = listener;
+    return { remove: async () => undefined };
+  }),
 }));
 
 vi.mock('../qortinoLlm', () => ({
@@ -24,6 +33,7 @@ import {
   resetQortinoModelSessionForTests,
   setQortinoKvOwner,
   unloadQortinoModelNow,
+  useQortinoModelDevice,
   warmQortinoSystemPrompt,
 } from '../modelSession';
 import {
@@ -279,6 +289,101 @@ describe('Qortino model session', () => {
       await vi.advanceTimersByTimeAsync(10 * 60_000);
 
       expect(llm.unload).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  describe('what the model runs on', () => {
+    const ranOn = (
+      gpu: string | false,
+      gpuLayers: number,
+      offCard?: QortinoLoadResult['offCard']
+    ) =>
+      llm.loadModel.mockResolvedValueOnce({
+        loaded: true,
+        path: 'p',
+        gpu,
+        gpuLayers,
+        totalLayers: 49,
+        offCard,
+      });
+    const watch = () => renderHook(() => useQortinoModelDevice()).result;
+
+    it.each([
+      ['card', 'vulkan', 49],
+      ['split', 'vulkan', 20],
+      ['processor', false, 0],
+      ['processor_no_card', false, 0, 'no_card'],
+      ['processor_no_room', false, 0, 'no_room'],
+      ['processor_failed', false, 0, 'failed'],
+    ] as const)('says %s', async (device, gpu, layers, offCard?) => {
+      const shown = watch();
+      expect(shown.current).toBeNull();
+      ranOn(gpu, layers, offCard);
+      await act(() => ensureQortinoModel(LOAD));
+      expect(shown.current).toBe(device);
+    });
+
+    it('says nothing while another model loads, or after an unload', async () => {
+      const shown = watch();
+      ranOn('vulkan', 49);
+      await act(() => ensureQortinoModel(LOAD));
+
+      let finish: (result: QortinoLoadResult) => void = () => undefined;
+      llm.loadModel.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finish = resolve;
+        })
+      );
+      let next: Promise<void> = Promise.resolve();
+      act(() => {
+        next = ensureQortinoModel({ ...LOAD, gpu: false });
+      });
+      expect(shown.current).toBeNull();
+      await act(async () => {
+        finish({ loaded: true, path: 'p', gpu: false, gpuLayers: 0 });
+        await next;
+      });
+      expect(shown.current).toBe('processor');
+
+      await act(() => unloadQortinoModelNow());
+      expect(shown.current).toBeNull();
+    });
+
+    it('says nothing once the model process ended by itself', async () => {
+      const shown = watch();
+      ranOn('vulkan', 49);
+      await act(() => ensureQortinoModel(LOAD));
+      act(() => llm.modelLost());
+      expect(shown.current).toBeNull();
+
+      // And the model is loaded again when it is needed.
+      ranOn('vulkan', 49);
+      await act(() => ensureQortinoModel(LOAD));
+      expect(llm.loadModel).toHaveBeenCalledTimes(2);
+      expect(shown.current).toBe('card');
+    });
+
+    it('keeps a load that was under way when the old model went', async () => {
+      const shown = watch();
+      ranOn('vulkan', 49);
+      await act(async () => {
+        const load = ensureQortinoModel(LOAD);
+        llm.modelLost();
+        await load;
+      });
+      expect(shown.current).toBe('card');
+      expect(isQortinoModelLoaded(LOAD)).toBe(true);
+    });
+
+    it('says nothing for a load that was undone before it finished', async () => {
+      const shown = watch();
+      ranOn('vulkan', 49);
+      await act(async () => {
+        const load = ensureQortinoModel(LOAD);
+        await unloadQortinoModelNow();
+        await load;
+      });
+      expect(shown.current).toBeNull();
     });
   });
 });

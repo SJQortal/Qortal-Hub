@@ -1500,6 +1500,12 @@
       "rename_chat": "Renombrar chat",
       "unpin": "Desfijar chat"
     },
+    "model_error": {
+      "crashed": "El modelo se cerró de forma inesperada mientras se cargaba (código {{code}}).",
+      "killed": "El sistema detuvo el modelo, probablemente porque se agotó la memoria. Cierra otros programas o elige un modelo más pequeño.",
+      "memory": "Este modelo necesita unos {{needed}} de memoria libre en el procesador, y hay {{free}} libres. Cierra otros programas o elige un modelo más pequeño.",
+      "stopped": "El modelo se detuvo mientras respondía. Vuelve a preguntar para iniciarlo."
+    },
     "models": {
       "add_file": "Añadir un archivo de modelo…",
       "cancel_download": "Detener la descarga",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Respuestas mucho más rápidas en la mayoría de los ordenadores. Desactívala si Qortino se cuelga o la pantalla da tirones mientras escribe.",
-        "label": "Usar la tarjeta gráfica"
+        "label": "Usar la tarjeta gráfica",
+        "on_card": "Ahora se ejecuta en la tarjeta gráfica.",
+        "on_processor": "Ahora se ejecuta en el procesador.",
+        "on_processor_failed": "Ahora se ejecuta en el procesador: el modelo no se inició en la tarjeta gráfica. Desactiva y vuelve a activar esta opción para intentarlo de nuevo.",
+        "on_processor_no_card": "Ahora se ejecuta en el procesador: Hub no encontró ninguna tarjeta gráfica que pueda usar. En Windows y Linux necesita el controlador Vulkan de la tarjeta.",
+        "on_processor_no_room": "Ahora se ejecuta en el procesador: la tarjeta gráfica tiene muy poca memoria libre para este modelo.",
+        "on_split": "Ahora se ejecuta en parte en la tarjeta gráfica y el resto en el procesador."
       },
       "keep_ready": {
         "hint": "Si se mantiene listo, Qortino responde al instante pero ocupa unos 3 GB de memoria.",

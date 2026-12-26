@@ -30,7 +30,10 @@ import {
   askQortino,
   clearPendingQortinoQuestion,
 } from '../../../qortinoAgent/pendingQuestion';
-import { resetQortinoSettingsForTests } from '../../../qortinoAgent/settings';
+import {
+  resetQortinoSettingsForTests,
+  updateQortinoSettings,
+} from '../../../qortinoAgent/settings';
 
 type Reply = {
   resolve: (text: string) => void;
@@ -321,4 +324,55 @@ describe("Qortino's chat", () => {
     expect(model.bridge.cancel).toHaveBeenCalled();
     expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
   });
+
+  it('leaves the graphics card alone when it was switched off meanwhile', async () => {
+    renderChat();
+    await ask('first question');
+    await waitFor(() => expect(model.replies).toHaveLength(1));
+    // Loading on the processor waits for the answer, and the model dies in it.
+    act(() => updateQortinoSettings({ useGpu: false }));
+    await act(async () => model.replies[0].reject('Model is not loaded'));
+    await waitFor(() => expect(model.replies).toHaveLength(2));
+    await act(async () => model.replies[1].resolve('first answer'));
+    expect(await screen.findByText('first answer')).toBeInTheDocument();
+    expect(model.bridge.loadModel).toHaveBeenLastCalledWith(
+      expect.objectContaining({ gpu: false })
+    );
+  });
+
+  it('says why the model did not load, and tries again', async () => {
+    model.bridge.loadModel.mockRejectedValueOnce(
+      new Error(
+        "Error invoking remote method 'qortino:loadModel': Error: qortino_load_failed:crashed:132"
+      )
+    );
+    renderChat();
+    expect(
+      await screen.findByText(
+        'Qortino could not start: The model crashed while loading (code 132).'
+      )
+    ).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText(/could not start/)).not.toBeInTheDocument()
+    );
+    expect(model.bridge.loadModel).toHaveBeenCalledTimes(2);
+  });
+
+  it('says that the model stopped when it dies under the second try too', async () => {
+    renderChat();
+    await ask('Will you answer?');
+    await waitFor(() => expect(model.replies).toHaveLength(1));
+    await act(async () => model.replies[0].reject('Model is not loaded'));
+    await waitFor(() => expect(model.replies).toHaveLength(2));
+    await act(async () => model.replies[1].reject('Model is not loaded'));
+    expect(
+      await screen.findByText(
+        'The model stopped while answering. Ask again to start it.',
+        undefined,
+        { timeout: 10_000 }
+      )
+    ).toBeInTheDocument();
+    // The chat waits up to 2.5 s for the end of each answer.
+  }, 15_000);
 });

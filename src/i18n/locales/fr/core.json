@@ -1500,6 +1500,12 @@
       "rename_chat": "Renommer la discussion",
       "unpin": "Désépingler la discussion"
     },
+    "model_error": {
+      "crashed": "Le modèle a planté pendant le chargement (code {{code}}).",
+      "killed": "Le système a arrêté le modèle, sans doute parce que la mémoire était pleine. Fermez d'autres programmes ou choisissez un modèle plus petit.",
+      "memory": "Ce modèle a besoin d'environ {{needed}} de mémoire libre sur le processeur, et {{free}} sont libres. Fermez d'autres programmes ou choisissez un modèle plus petit.",
+      "stopped": "Le modèle s'est arrêté pendant la réponse. Reposez la question pour le relancer."
+    },
     "models": {
       "add_file": "Ajouter un fichier de modèle…",
       "cancel_download": "Arrêter le téléchargement",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Des réponses bien plus rapides sur la plupart des ordinateurs. Désactivez-la si Qortino plante ou si l'écran saccade pendant qu'il écrit.",
-        "label": "Utiliser la carte graphique"
+        "label": "Utiliser la carte graphique",
+        "on_card": "Fonctionne actuellement sur la carte graphique.",
+        "on_processor": "Fonctionne actuellement sur le processeur.",
+        "on_processor_failed": "Fonctionne actuellement sur le processeur : le modèle n'a pas démarré sur la carte graphique. Désactivez puis réactivez cette option pour réessayer.",
+        "on_processor_no_card": "Fonctionne actuellement sur le processeur : Hub n'a trouvé aucune carte graphique utilisable. Sous Windows et Linux, il a besoin du pilote Vulkan de la carte.",
+        "on_processor_no_room": "Fonctionne actuellement sur le processeur : la carte graphique n'a pas assez de mémoire libre pour ce modèle.",
+        "on_split": "Fonctionne actuellement en partie sur la carte graphique, le reste sur le processeur."
       },
       "keep_ready": {
         "hint": "Gardé prêt, Qortino répond aussitôt mais occupe environ 3 Go de mémoire.",

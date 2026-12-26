@@ -7,7 +7,8 @@
  * opening it again soon after is instant, and the system prompt is read in
  * the background while the user is still typing.
  */
-import QortinoLlm from './qortinoLlm';
+import { useSyncExternalStore } from 'react';
+import QortinoLlm, { type QortinoLoadResult } from './qortinoLlm';
 import { getQortinoSettings } from './settings';
 
 export type QortinoModelLoad = {
@@ -22,7 +23,21 @@ export const RELEASE_AFTER_CLOSE_MS = 90_000;
 /** After the panel closes, set to free the memory right away: a stopped reply winds down first. */
 export const RELEASE_RIGHT_AWAY_MS = 2_000;
 
+/**
+ * What the loaded model runs on; `split`: partly on the graphics card. The
+ * last three say why a model allowed on the card is on the processor.
+ */
+export type QortinoModelDevice =
+  | 'card'
+  | 'split'
+  | 'processor'
+  | 'processor_no_card'
+  | 'processor_no_room'
+  | 'processor_failed';
+
 let loadedKey: string | null = null;
+let loadedDevice: QortinoModelDevice | null = null;
+const deviceListeners = new Set<() => void>();
 let loading: { key: string; promise: Promise<void> } | null = null;
 let warmedSystem: string | null = null;
 let warming: { system: string; promise: Promise<void> } | null = null;
@@ -35,6 +50,50 @@ let loadCount = 0;
 
 function keyOf(load: QortinoModelLoad): string {
   return `${load.path}|${load.nCtx}|${load.gpu === false ? 'cpu' : 'gpu'}`;
+}
+
+function deviceOf(result: QortinoLoadResult): QortinoModelDevice | null {
+  const { gpu, gpuLayers, totalLayers, offCard } = result ?? {};
+  if (typeof gpuLayers !== 'number') return null;
+  if (!gpu || gpuLayers <= 0) {
+    return offCard ? `processor_${offCard}` : 'processor';
+  }
+  return totalLayers && gpuLayers < totalLayers ? 'split' : 'card';
+}
+
+/** Which model is loaded and what it runs on, changed together. */
+function setLoaded(
+  key: string | null,
+  device: QortinoModelDevice | null = null
+): void {
+  loadedKey = key;
+  if (loadedDevice === device) return;
+  loadedDevice = device;
+  for (const listener of deviceListeners) listener();
+}
+
+function subscribeDevice(listener: () => void): () => void {
+  deviceListeners.add(listener);
+  return () => {
+    deviceListeners.delete(listener);
+  };
+}
+
+let watching = false;
+
+/** The model process can end by itself, also while nothing waits for it. */
+function watchForLostModel(): void {
+  if (watching) return;
+  watching = true;
+  void QortinoLlm.addListener('modelLost', () => {
+    // A load under way is a new model, not the lost one.
+    if (!loading) forgetQortinoModel();
+  });
+}
+
+/** What the loaded model runs on; null while none is loaded. */
+export function useQortinoModelDevice(): QortinoModelDevice | null {
+  return useSyncExternalStore(subscribeDevice, () => loadedDevice);
 }
 
 export function isQortinoModelLoaded(load: QortinoModelLoad): boolean {
@@ -81,6 +140,7 @@ export async function ensureQortinoModel(
   load: QortinoModelLoad
 ): Promise<void> {
   clearReleaseTimer();
+  watchForLostModel();
   const key = keyOf(load);
   if (loadedKey === key) return;
   if (loading?.key === key) return loading.promise;
@@ -93,15 +153,16 @@ export async function ensureQortinoModel(
   // so until this load succeeds no model is loaded (a failed switch must not
   // leave the old one looking ready).
   if (loadedKey !== null) {
-    loadedKey = null;
+    setLoaded(null);
     kvOwner = null;
   }
   const promise = (async () => {
     // The model process swaps models (or context sizes) in one load.
     warmedSystem = null;
     warming = null;
+    let result: QortinoLoadResult;
     try {
-      await QortinoLlm.loadModel({
+      result = await QortinoLlm.loadModel({
         path: load.path,
         nCtx: load.nCtx,
         ...(load.gpu === false ? { gpu: false } : {}),
@@ -116,7 +177,7 @@ export async function ensureQortinoModel(
       throw error;
     }
     if (generation === startedAt) {
-      loadedKey = key;
+      setLoaded(key, deviceOf(result));
       loadCount += 1;
     }
   })();
@@ -165,7 +226,7 @@ export async function unloadQortinoModelNow(): Promise<void> {
   // A load still running is undone by this unload: a later ensure starts a
   // new one rather than joining it.
   loading = null;
-  loadedKey = null;
+  setLoaded(null);
   warmedSystem = null;
   warming = null;
   await QortinoLlm.unload().catch(() => undefined);
@@ -179,7 +240,7 @@ export function forgetQortinoModel(): void {
   clearReleaseTimer();
   generation += 1;
   loading = null;
-  loadedKey = null;
+  setLoaded(null);
   warmedSystem = null;
   warming = null;
   kvOwner = null;
@@ -240,7 +301,9 @@ export function loadedQortinoModelPath(): string | null {
 /** Test hook. */
 export function resetQortinoModelSessionForTests(): void {
   clearReleaseTimer();
+  watching = false;
   loadedKey = null;
+  loadedDevice = null;
   loading = null;
   warmedSystem = null;
   warming = null;

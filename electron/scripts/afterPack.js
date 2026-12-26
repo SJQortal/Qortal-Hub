@@ -3,6 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const { log, warn } = require('./logger');
+const { verifyQortinoMemory } = require('./verify-qortino-memory.cjs');
 const { verifyWalletPackage } = require('./verify-wallet-package.cjs');
 
 module.exports = async function afterPack(context) {
@@ -11,6 +12,7 @@ module.exports = async function afterPack(context) {
 
   const resourcesDir = context.packager.getResourcesDir(appOutDir);
   verifyWalletPackage(path.join(resourcesDir, 'app.asar'));
+  if (plat.includes('linux')) verifyQortinoMemory(resourcesDir);
 
   const reticulumDir = path.join(appOutDir, 'resources', 'reticulum');
   const reticulumRuntimeDir = path.join(

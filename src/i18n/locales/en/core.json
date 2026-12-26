@@ -1500,6 +1500,12 @@
       "rename_chat": "Rename chat",
       "unpin": "Unpin chat"
     },
+    "model_error": {
+      "crashed": "The model crashed while loading (code {{code}}).",
+      "killed": "The system stopped the model, most likely because memory ran out. Close other programs, or choose a smaller model.",
+      "memory": "This model needs about {{needed}} of free memory on the processor, and {{free}} is free. Close other programs, or choose a smaller model.",
+      "stopped": "The model stopped while answering. Ask again to start it."
+    },
     "models": {
       "add_file": "Add a model file…",
       "cancel_download": "Stop the download",
@@ -1587,7 +1593,13 @@
       },
       "gpu": {
         "hint": "Much faster answers on most computers. Turn it off if Qortino crashes or the screen stutters while he writes.",
-        "label": "Use the graphics card"
+        "label": "Use the graphics card",
+        "on_card": "Running on the graphics card now.",
+        "on_processor": "Running on the processor now.",
+        "on_processor_failed": "Running on the processor now: the model did not start on the graphics card. Switch this off and on to try again.",
+        "on_processor_no_card": "Running on the processor now: Hub found no graphics card it can use. On Windows and Linux it needs the card's Vulkan driver.",
+        "on_processor_no_room": "Running on the processor now: the graphics card has too little free memory for this model.",
+        "on_split": "Running partly on the graphics card now, the rest on the processor."
       },
       "keep_ready": {
         "hint": "Kept ready, Qortino answers at once but holds about 3 GB of memory.",
