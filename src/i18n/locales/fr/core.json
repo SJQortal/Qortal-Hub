@@ -1651,6 +1651,7 @@
     "status": {
       "assembling": "Assemblage",
       "getting_ready": "Préparation…",
+      "getting_ready_percent": "Préparation… {{percent}} %",
       "reading": "Lecture de votre question…",
       "reading_percent": "Lecture de votre question… {{percent}} %",
       "thinking": "Je réfléchis…"

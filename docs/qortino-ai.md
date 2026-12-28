@@ -150,7 +150,10 @@ Model process
   Debian 11 and Ubuntu 20.04 are too old to load this engine.
 - **Prompt reuse:** each reply is given the whole conversation; llama.cpp
   keeps what it read last time, so only the new part is read. The system
-  prompt is read ahead while the user types (`warmup`).
+  prompt is read ahead while the user types (`warmup`). Both are read in pieces
+  of a second or a few (`readAhead` in the worker): without a graphics card
+  reading takes a while, so the chat shows how far it is, and Stop works
+  meanwhile.
 - **Files** live in `<userData>/Qortino AI/`: `models/` for Qortino's parts,
   `other-models/<model>/` for the other models Hub downloads. Clean-ups of
   Qortino's own files never touch `other-models/`, so removing or repairing

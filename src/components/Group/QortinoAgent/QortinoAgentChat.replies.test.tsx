@@ -78,7 +78,7 @@ function fakeModelProcess() {
       };
     },
   };
-  return { bridge, replies };
+  return { bridge, emit, replies };
 }
 
 const MODEL = {
@@ -190,6 +190,21 @@ describe("Qortino's chat", () => {
       within(history).getByRole('button', { name: 'first question' })
     );
     expect(await screen.findByText('first answer')).toBeInTheDocument();
+  });
+
+  it('says how far it is before the first word', async () => {
+    renderChat();
+    await ask('Why is the sky blue?');
+    await waitFor(() => expect(model.replies).toHaveLength(1));
+    const says = async (stage: string, percent: number, text: string) => {
+      act(() => model.emit('progress', { stage, detail: '', percent }));
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    };
+    await says('warmup', 0, 'Getting ready…');
+    await says('warmup', 0.504, 'Getting ready… 50%');
+    await says('prefill', 0, 'Reading your question… 0%');
+    await says('prefill', 1, 'Reading your question… 100%');
+    await act(async () => model.replies[0].resolve('Because it scatters.'));
   });
 
   it('does not start a reply stopped while the one before it winds down', async () => {

@@ -219,7 +219,7 @@ type ModelState = 'loading' | 'ready' | 'error';
 /** Live line under "Assembling…": what the model is doing right now. */
 type LiveStatus =
   | { kind: 'reading'; percent?: number }
-  | { kind: 'warmup' }
+  | { kind: 'warmup'; percent?: number }
   /** A model that thinks before it answers (not Qortino's own). */
   | { kind: 'thinking' }
   | { kind: 'writing' };
@@ -800,7 +800,11 @@ export function QortinoAgentChat({
       return t(`core:qortino_agent.tips.${tip}`);
     }
     if (liveStatus.kind === 'warmup') {
-      return t('core:qortino_agent.status.getting_ready');
+      return liveStatus.percent
+        ? t('core:qortino_agent.status.getting_ready_percent', {
+            percent: liveStatus.percent,
+          })
+        : t('core:qortino_agent.status.getting_ready');
     }
     if (liveStatus.kind === 'thinking') {
       return t('core:qortino_agent.status.thinking');
@@ -880,11 +884,14 @@ export function QortinoAgentChat({
         (event) => {
           if (assistantIdRef.current !== assistantId) return;
           if (event.stage === 'warmup') {
-            setLiveStatus({ kind: 'warmup' });
+            setLiveStatus({
+              kind: 'warmup',
+              percent: Math.round(event.percent * 100),
+            });
           } else if (event.stage === 'prefill') {
             setLiveStatus({
               kind: 'reading',
-              percent: Math.round(Math.min(1, event.percent) * 100),
+              percent: Math.round(event.percent * 100),
             });
           } else if (event.stage === 'thinking') {
             setLiveStatus((prev) =>

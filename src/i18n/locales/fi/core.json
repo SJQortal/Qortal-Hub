@@ -1651,6 +1651,7 @@
     "status": {
       "assembling": "Kootaan",
       "getting_ready": "Valmistellaan…",
+      "getting_ready_percent": "Valmistellaan… {{percent}} %",
       "reading": "Luetaan kysymystäsi…",
       "reading_percent": "Luetaan kysymystäsi… {{percent}} %",
       "thinking": "Mietitään…"

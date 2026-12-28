@@ -1651,6 +1651,7 @@
     "status": {
       "assembling": "組み立て中",
       "getting_ready": "準備しています…",
+      "getting_ready_percent": "準備しています… {{percent}}%",
       "reading": "質問を読んでいます…",
       "reading_percent": "質問を読んでいます… {{percent}}%",
       "thinking": "考えています…"

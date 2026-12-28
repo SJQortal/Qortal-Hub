@@ -391,4 +391,69 @@ describe("Qortino's model process", () => {
       });
     });
   });
+
+  describe('reading before the first word', () => {
+    const system = 's'.repeat(300);
+    const question = 'q'.repeat(200);
+    const warmup = { op: 'warmup', args: { system } };
+    const ask = {
+      op: 'complete',
+      args: { system, messages: [{ role: 'user', content: question }] },
+    };
+    /** How far it was said to be, by what it was doing. */
+    const said = (messages: any[], stage: string) =>
+      messages
+        .filter(({ payload }) => payload?.stage === stage)
+        .map(({ payload }) => payload.percent);
+    const opened = { op: 'load', args: { path: 'm.gguf' } };
+
+    it('says how far it is, and reads only what is new', () => {
+      const all = runAll({}, [opened, warmup, ask, ask]);
+      const [first, second] = [said(all, 'warmup'), said(all, 'prefill')];
+      expect(first[0]).toBe(0);
+      expect(first.length).toBeGreaterThan(2);
+      expect([...first].sort((a, b) => a - b)).toEqual(first);
+      expect(first.at(-1)).toBe(1);
+      // Asked again: nothing is left to read.
+      expect(second.filter((percent) => percent === 0)).toHaveLength(2);
+      expect(second.at(-1)).toBe(0);
+      // All of it was read, except the last bit, which the answer starts from.
+      const reply = all.filter(({ type }) => type === 'reply')[2];
+      expect(reply.result.text).toBe(
+        `system:${system}\nuser:${question}\nmodel`
+      );
+    });
+
+    it('stops while it reads', () => {
+      const replies = run({ stopAt: 100 }, [opened, ask]);
+      expect(replies.at(-1)).toMatchObject({ ok: false, error: 'cancelled' });
+    });
+
+    it('leaves a conversation that is too long to the engine', () => {
+      const args = { path: 'm.gguf', nCtx: 512, gpu: false };
+      const long = { ...opened, args };
+      const all = runAll({}, [long, ask]);
+      expect(said(all, 'prefill')).toEqual([0]);
+      expect(all.at(-1).ok).toBe(true);
+      // One that just fits takes the longest, and is read here.
+      const letters = 512 - 'system:\nuser:\nmodel:'.length - 2;
+      const content = question.slice(0, letters - system.length);
+      const messages = [{ role: 'user', content }];
+      const fits = { ...ask, args: { system, messages } };
+      expect(said(runAll({}, [long, fits]), 'prefill').at(-1)).toBe(1);
+    });
+
+    it('goes by the window there was memory for', () => {
+      const args = { path: 'm.gguf', nCtx: 4096, gpu: false };
+      const content = 'q'.repeat(2048);
+      const longer = {
+        ...ask,
+        args: { messages: [{ role: 'user', content }] },
+      };
+      const calls = [{ ...opened, args }, longer];
+      const small = runAll({ processorWindow: 2048 }, calls);
+      expect(said(small, 'prefill')).toEqual([0]);
+      expect(said(runAll({}, calls), 'prefill').at(-1)).toBe(1);
+    });
+  });
 });

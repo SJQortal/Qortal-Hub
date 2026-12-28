@@ -1673,6 +1673,7 @@
     "status": {
       "assembling": "Собираю",
       "getting_ready": "Подготовка…",
+      "getting_ready_percent": "Подготовка… {{percent}}%",
       "reading": "Читаю ваш вопрос…",
       "reading_percent": "Читаю ваш вопрос… {{percent}}%",
       "thinking": "Обдумываю…"

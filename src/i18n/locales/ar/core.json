@@ -1695,6 +1695,7 @@
     "status": {
       "assembling": "جارٍ التجميع",
       "getting_ready": "جارٍ التحضير…",
+      "getting_ready_percent": "جارٍ التحضير… {{percent}}%",
       "reading": "جارٍ قراءة سؤالك…",
       "reading_percent": "جارٍ قراءة سؤالك… {{percent}}%",
       "thinking": "أفكّر في الأمر…"

@@ -372,6 +372,50 @@ function requireLoaded(): Loaded {
   return loaded;
 }
 
+/** How much is read at once: less costs speed, more is over the engine's batch. */
+const MIN_PIECE = 64;
+const MAX_PIECE = 512;
+
+/**
+ * Read a conversation ahead of the answer, in pieces of a second or a few: on a
+ * processor this takes a while, so the page is told how far it is, and Stop
+ * ends it before an answer. The engine goes on from what is read here.
+ */
+async function readAhead(
+  { chat, context, model, sequence }: Loaded,
+  chatHistory: any[],
+  stage: 'warmup' | 'prefill',
+  signal?: AbortSignal
+): Promise<void> {
+  emit('progress', { stage, detail: '', percent: 0 });
+  const { contextText } = chat.chatWrapper.generateContextState({
+    chatHistory,
+  });
+  const tokens: number[] = contextText.tokenize(model.tokenizer);
+  // The engine makes a conversation shorter before it reads it, when this
+  // window, which can be smaller than the one asked for, does not hold it.
+  if (tokens.length + 1 >= context.contextSize) return;
+  // It reads the last token itself, to go on from there.
+  if (stage === 'prefill') tokens.pop();
+  await sequence.adaptStateToTokens(tokens, false);
+  const start: number = sequence.nextTokenIndex;
+  let size = MIN_PIECE;
+  for (let at = start; at < tokens.length && !signal?.aborted; ) {
+    const piece = tokens.slice(at, at + size);
+    const startedAt = Date.now();
+    await sequence.evaluateWithoutGeneratingNewTokens(piece);
+    const seconds = Math.max(1, Date.now() - startedAt) / 1000;
+    at += piece.length;
+    size = Math.round(piece.length / seconds);
+    size = Math.max(MIN_PIECE, Math.min(MAX_PIECE, size));
+    emit('progress', {
+      stage,
+      detail: '',
+      percent: (at - start) / (tokens.length - start),
+    });
+  }
+}
+
 /** Read the system prompt ahead of the first question. */
 async function warmup(args: {
   system: string;
@@ -379,30 +423,7 @@ async function warmup(args: {
   const current = requireLoaded();
   if (!args.system) return { ok: true, warmMs: 0 };
   const startedAt = Date.now();
-  emit('progress', { stage: 'warmup', detail: '', percent: 0 });
-  const state = current.chat.chatWrapper.generateContextState({
-    chatHistory: [{ type: 'system', text: args.system }],
-  });
-  const tokens: number[] = state.contextText.tokenize(current.model.tokenizer);
-  const have: number[] = current.sequence.contextTokens;
-  let same = 0;
-  while (
-    same < have.length &&
-    same < tokens.length &&
-    have[same] === tokens[same]
-  ) {
-    same += 1;
-  }
-  if (same < have.length) {
-    await current.sequence.eraseContextTokenRanges([
-      { start: same, end: current.sequence.nextTokenIndex },
-    ]);
-  }
-  if (same < tokens.length) {
-    await current.sequence.evaluateWithoutGeneratingNewTokens(
-      tokens.slice(same)
-    );
-  }
+  await readAhead(current, [{ type: 'system', text: args.system }], 'warmup');
   return { ok: true, warmMs: Date.now() - startedAt };
 }
 
@@ -437,10 +458,10 @@ async function complete(
   }
   history.push({ type: 'model', response: [] });
 
-  emit('progress', { stage: 'prefill', detail: '', percent: 0 });
   let writing = false;
   let text = '';
   try {
+    await readAhead(current, history, 'prefill', controller.signal);
     const penalty = args.repeatPenalty ?? 1;
     const result = await current.chat.generateResponse(history, {
       maxTokens: Math.max(16, Math.min(8192, args.maxTokens ?? 1024)),
