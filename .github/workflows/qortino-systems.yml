@@ -1,0 +1,174 @@
+name: Qortino on every system
+
+# Runs Qortino's model process of the released Hub and of this branch on each
+# system, with a tiny model and with Qortino's own. It builds and publishes
+# nothing; the results are in the summary of the run.
+on:
+  push:
+    branches: [test/qortino-systems]
+
+permissions:
+  contents: read
+
+env:
+  S: qortino-systems/systems.mjs
+  MODEL_KEY: qortino-model-052f989b
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  model:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          npm install --prefix qortino-systems --ignore-scripts --no-audit --no-fund
+          node "$S" model model
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+
+  systems:
+    needs: model
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Windows, os: windows-2022 }
+          - { name: Mac with an Intel chip, os: macos-15-intel }
+          - { name: Hub for Intel Macs on an Apple chip, os: macos-15 }
+          - { name: Linux, os: ubuntu-24.04 }
+          - { name: Linux arm64, os: ubuntu-24.04-arm }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache/restore@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: Libraries for Electron
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb libgtk-3-0t64 libnss3 libgbm1 libasound2t64
+      - name: Rosetta
+        if: matrix.os == 'macos-15'
+        run: pgrep -q oahd || softwareupdate --install-rosetta --agree-to-license
+      - name: Tools, and Electron for the released program's processor
+        env:
+          npm_config_arch: ${{ matrix.os == 'macos-15' && 'x64' || '' }}
+        run: |
+          [ -n "$npm_config_arch" ] || unset npm_config_arch
+          npm install --prefix qortino-systems --no-audit --no-fund
+          electron=$(cd qortino-systems && node -p "require('electron')")
+          if [ "$RUNNER_OS" = Linux ]; then
+            printf '#!/bin/sh\nexec xvfb-run -a "%s" "$@"\n' "$electron" > electron.sh
+            chmod +x electron.sh
+            electron="$PWD/electron.sh"
+          fi
+          echo "ELECTRON=$electron" >> "$GITHUB_ENV"
+      - name: The released Hub, and the same with this branch's code
+        run: |
+          node "$S" hub hub
+          node "$S" branch hub branch
+          case "$RUNNER_OS" in
+            Windows) program='hub/Qortal Hub.exe'; archive=hub/resources/app.asar ;;
+            macOS) program='hub/Qortal Hub.app/Contents/MacOS/Qortal Hub'
+              archive='hub/Qortal Hub.app/Contents/Resources/app.asar' ;;
+            Linux) program=hub/squashfs-root/qortal-hub
+              archive=hub/squashfs-root/resources/app.asar ;;
+          esac
+          echo "PROGRAM=$PWD/$program" >> "$GITHUB_ENV"
+          echo "RELEASED=$archive" >> "$GITHUB_ENV"
+      - name: Released
+        run: node "$S" run "$NAME, released 3.1.0" "$PROGRAM" "$RELEASED" model
+        env:
+          NAME: ${{ matrix.name }}
+      - name: This branch
+        if: ${{ !cancelled() }}
+        run: node "$S" run "$NAME, this branch" "$PROGRAM" branch/app.asar model --check "$ELECTRON"
+        env:
+          NAME: ${{ matrix.name }}
+
+      # Most computers have Microsoft's package from some other program; a new
+      # Windows does not. The runner has it, so it is put away for a while.
+      - name: Put Microsoft's package away
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = "$env:SystemRoot\System32\$name"
+            takeown /f $file | Out-Null
+            icacls $file /grant '*S-1-5-32-544:F' | Out-Null
+            Rename-Item $file "$name.away" -ErrorAction Stop
+          }
+      - name: Windows without Microsoft's package
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        run: |
+          node "$S" run "New Windows, released 3.1.0" "$PROGRAM" "$RELEASED" model --no-runtime
+          node "$S" run "New Windows, this branch" "$PROGRAM" branch/app.asar model --no-runtime --check "$ELECTRON"
+          find branch/app.asar.unpacked -iname 'msvcp140.dll' -delete -o -iname 'vcruntime140*.dll' -delete
+          node "$S" run "New Windows, this branch without Microsoft's files" "$PROGRAM" branch/app.asar model --no-runtime --check "$ELECTRON"
+      - name: Put it back
+        if: ${{ always() && runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:SystemRoot\System32\*140*.dll.away" |
+            Rename-Item -NewName { $_.Name -replace '\.away$', '' }
+
+      # There is no released Hub for Apple chips: Electron itself runs the code.
+      - name: Hub for Apple chips
+        if: ${{ !cancelled() && matrix.os == 'macos-15' }}
+        run: |
+          mkdir apple && cp qortino-systems/package.json apple/
+          npm_config_arch=arm64 npm install --prefix apple --no-audit --no-fund
+          electron=$(cd apple && node -p "require('electron')")
+          node "$S" run "Apple chip, code of 3.1.0" "$electron" "$RELEASED" model
+          node "$S" run "Apple chip, this branch" "$electron" branch/app.asar model --check "$electron"
+
+  weak-computers:
+    name: Lighter models on four slow cores
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-0t64 libnss3 libgbm1 libasound2t64
+          npm install --prefix qortino-systems --ignore-scripts --no-audit --no-fund
+          lscpu | grep -E 'Model name|^CPU\(s\)|Thread' >> "$GITHUB_STEP_SUMMARY"
+          node "$S" hub hub
+          node "$S" branch hub branch
+          node "$S" weak hub/squashfs-root/qortal-hub branch/app.asar lighter
