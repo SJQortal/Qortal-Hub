@@ -1455,6 +1455,19 @@
       "retry": "try again",
       "subtitle": "Offline · {{model}}"
     },
+    "check": {
+      "again": "Check again",
+      "button": "Check whether Qortino can run here",
+      "cannot_title": "Qortino can't run on this computer as it is",
+      "checking": "Trying out whether Qortino can run on this computer…",
+      "copy_report": "Copy report",
+      "crashed": "Qortino's engine crashes on this computer (code {{code}}).",
+      "get_runtime": "Get it from Microsoft",
+      "not_checked": "The check itself did not work: {{reason}}",
+      "works": "Qortino can run on this computer.",
+      "works_processor": "Qortino can run on this computer, but not on its graphics card. That is why Hub switched off “{{setting}}” in his settings.",
+      "works_rosetta": "Qortino can run on this computer, but slowly: this is Hub for Intel Macs, and this Mac has an Apple chip. With Hub for Apple chips he answers much faster."
+    },
     "error": {
       "checksum": "A downloaded part was damaged, so it was deleted. Please try again.",
       "detail": "Details: {{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "Unpin chat"
     },
     "model_error": {
+      "bad_file": "The model's file is damaged, or of a kind Qortino can't use ({{detail}}). Remove the model, then download or add it again.",
       "crashed": "The model crashed while loading (code {{code}}).",
       "killed": "The system stopped the model, most likely because memory ran out. Close other programs, or choose a smaller model.",
       "memory": "This model needs about {{needed}} of free memory on the processor, and {{free}} is free. Close other programs, or choose a smaller model.",
-      "stopped": "The model stopped while answering. Ask again to start it."
+      "no_answer": "Qortino's engine did not answer for two minutes. Restart the computer and try again. If that does not help, update the driver of the graphics card.",
+      "no_engine": "Qortino's engine does not start on this computer: {{detail}}",
+      "no_file": "The model's file is not there any more. Download or add it again.",
+      "no_room": "There is too little free memory for this model. Close other programs, or choose a smaller model.",
+      "old_linux": "This Linux is too old for Qortino's engine. It needs Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 or a newer one.",
+      "old_processor": "This computer's processor lacks something that Qortino's engine needs.",
+      "rosetta": "This is Hub for Intel Macs, and this Mac has an Apple chip. Qortino needs Hub for Apple chips: install that version.",
+      "stopped": "The model stopped while answering. Ask again to start it.",
+      "unexplained": "Qortino's engine could not open the model, and did not say why. Please try again.",
+      "windows_runtime": "Windows is missing a part that Qortino needs: Microsoft's Visual C++ package (x64). Install it from Microsoft, then try again."
     },
     "models": {
       "add_file": "Add a model file…",

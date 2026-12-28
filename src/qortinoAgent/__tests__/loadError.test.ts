@@ -4,7 +4,7 @@ import {
   type QortinoLoadFailure,
 } from '../../../electron/src/qortino-llm-protocol';
 import i18n from '../../i18n/i18n';
-import { qortinoModelErrorText } from '../loadError';
+import { qortinoComputerErrorText, qortinoModelErrorText } from '../loadError';
 
 const GB = 1024 ** 3;
 const text = (message: string) => qortinoModelErrorText(message, i18n.t);
@@ -23,9 +23,30 @@ describe('why a model did not load', () => {
       { reason: 'crashed', code: 132 },
       'The model crashed while loading (code 132).',
     ],
+    // Windows' own numbers, as people look them up.
     [
       { reason: 'crashed', code: -1073741819 },
-      'The model crashed while loading (code -1073741819).',
+      'The model crashed while loading (code 0xC0000005).',
+    ],
+    [
+      { reason: 'crashed', code: 3221225477 },
+      'The model crashed while loading (code 0xC0000005).',
+    ],
+    [
+      { reason: 'no_room' },
+      'There is too little free memory for this model. Close other programs, or choose a smaller model.',
+    ],
+    [
+      { reason: 'no_file' },
+      "The model's file is not there any more. Download or add it again.",
+    ],
+    [
+      { reason: 'bad_file', detail: "unknown: 'a:b'" },
+      "The model's file is damaged, or of a kind Qortino can't use (unknown: 'a:b'). Remove the model, then download or add it again.",
+    ],
+    [
+      { reason: 'no_engine', detail: 'C:\\hub\\x.node: 193' },
+      "Qortino's engine does not start on this computer: C:\\hub\\x.node: 193",
     ],
   ])('reads %o as the main process sends it', (failure, expected) => {
     // Whole bytes, as file sizes are.
@@ -38,6 +59,19 @@ describe('why a model did not load', () => {
           }
         : failure;
     expect(text(loadFailedMessage(sent))).toBe(expected);
+  });
+
+  it.each<QortinoLoadFailure['reason']>([
+    'no_answer',
+    'old_linux',
+    'old_processor',
+    'rosetta',
+    'unexplained',
+    'windows_runtime',
+  ])('has a text for %s', (reason) => {
+    const said = text(`qortino_load_failed:${reason}`);
+    expect(said).toMatch(/^[A-Z].* .*\.$/);
+    expect(said).not.toMatch(/qortino_/);
   });
 
   it('never says that as much is free as is needed', () => {
@@ -54,7 +88,16 @@ describe('why a model did not load', () => {
   });
 
   it('shows any other message as it came', () => {
-    expect(text('The model file is missing')).toBe('The model file is missing');
+    expect(text('Something else')).toBe('Something else');
+    expect(text('qortino_load_failed:new_reason')).toBe(
+      'qortino_load_failed:new_reason'
+    );
     expect(text('')).toBe('');
+  });
+
+  it('does not send anybody to a model he does not have yet', () => {
+    expect(
+      qortinoComputerErrorText('qortino_load_failed:bad_file:why', i18n.t)
+    ).toBe("Qortino's engine does not start on this computer: why");
   });
 });

@@ -19,6 +19,19 @@ export type QortinoDeviceTier = {
   gpu?: string | false | null;
 };
 
+/** Whether Qortino can run here (electron/src/qortino-llm-check.ts). */
+export type QortinoComputerCheck = {
+  ok: boolean;
+  /** Why not, for qortinoModelErrorText. */
+  failure?: string;
+  /** The processor can, the graphics card cannot. */
+  cardFails: boolean;
+  /** Hub for Intel Macs on a Mac with an Apple chip. */
+  rosetta: boolean;
+  /** For developers, in English. */
+  report: string;
+};
+
 export type QortinoStoragePaths = {
   rootDir: string;
   modelsDir: string;
@@ -101,6 +114,10 @@ export type QortinoLoadResult = {
 
 /** What the preload exposes (electron/src/preload.ts, `qortinoLlm`). */
 export type QortinoLlmBridge = {
+  checkComputer(options?: {
+    again?: boolean;
+    gpu?: boolean;
+  }): Promise<QortinoComputerCheck>;
   getDeviceTier(): Promise<QortinoDeviceTier>;
   getStoragePaths(): Promise<QortinoStoragePaths>;
   /** A file under Qortino's folder (main refuses anything else). */
@@ -229,6 +246,15 @@ const FALLBACK_TIER: QortinoDeviceTier = {
 };
 
 const QortinoLlm = {
+  /** Null outside the desktop app: nothing to check there. */
+  async checkComputer(options?: {
+    again?: boolean;
+    /** False: with the graphics card switched off, as in the settings. */
+    gpu?: boolean;
+  }): Promise<QortinoComputerCheck | null> {
+    const found = bridge();
+    return found ? found.checkComputer(options ?? {}) : null;
+  },
   async getDeviceTier(): Promise<QortinoDeviceTier> {
     const found = bridge();
     return found ? found.getDeviceTier() : FALLBACK_TIER;

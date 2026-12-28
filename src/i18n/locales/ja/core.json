@@ -1455,6 +1455,19 @@
       "retry": "もう一度試す",
       "subtitle": "オフライン · {{model}}"
     },
+    "check": {
+      "again": "もう一度確認",
+      "button": "Qortinoがここで動くか確認",
+      "cannot_title": "今のままではQortinoはこのパソコンで動きません",
+      "checking": "Qortinoがこのパソコンで動くか試しています…",
+      "copy_report": "レポートをコピー",
+      "crashed": "Qortinoのエンジンがこのパソコンでクラッシュします（コード{{code}}）。",
+      "get_runtime": "Microsoftから入手",
+      "not_checked": "確認そのものができませんでした：{{reason}}",
+      "works": "Qortinoはこのパソコンで動きます。",
+      "works_processor": "Qortinoはこのパソコンで動きますが、GPUでは動きません。そのため、HubがQortinoの設定で「{{setting}}」をオフにしました。",
+      "works_rosetta": "Qortinoはこのパソコンで動きますが、遅くなります。これはIntel Mac用のHubで、このMacにはAppleチップが入っています。Appleチップ用のHubなら、ずっと速く答えます。"
+    },
     "error": {
       "checksum": "ダウンロードしたパーツが壊れていたため削除しました。もう一度お試しください。",
       "detail": "詳細：{{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "チャットの固定を解除"
     },
     "model_error": {
+      "bad_file": "モデルのファイルが壊れているか、Qortinoが使えない種類です（{{detail}}）。モデルを削除してから、もう一度ダウンロードまたは追加してください。",
       "crashed": "モデルが読み込み中にクラッシュしました（コード{{code}}）。",
       "killed": "システムがモデルを停止しました。メモリが足りなくなった可能性が高いです。ほかのプログラムを閉じるか、もっと小さいモデルを選んでください。",
       "memory": "このモデルをCPUで動かすには約{{needed}}の空きメモリが必要ですが、空きは{{free}}です。ほかのプログラムを閉じるか、もっと小さいモデルを選んでください。",
-      "stopped": "回答中にモデルが停止しました。もう一度質問すると起動します。"
+      "no_answer": "Qortinoのエンジンが2分間応答しませんでした。パソコンを再起動して、もう一度試してください。それでもだめなら、GPUのドライバーを更新してください。",
+      "no_engine": "Qortinoのエンジンがこのパソコンで起動しません：{{detail}}",
+      "no_file": "モデルのファイルがもうありません。もう一度ダウンロードまたは追加してください。",
+      "no_room": "このモデルに必要な空きメモリが足りません。ほかのプログラムを閉じるか、もっと小さいモデルを選んでください。",
+      "old_linux": "このLinuxはQortinoのエンジンには古すぎます。Ubuntu 22.04、Linux Mint 21、Debian 12、Fedora 36、またはそれより新しいものが必要です。",
+      "old_processor": "このパソコンのCPUには、Qortinoのエンジンに必要な機能がありません。",
+      "rosetta": "これはIntel Mac用のHubで、このMacにはAppleチップが入っています。QortinoにはAppleチップ用のHubが必要です。そちらをインストールしてください。",
+      "stopped": "回答中にモデルが停止しました。もう一度質問すると起動します。",
+      "unexplained": "Qortinoのエンジンがモデルを開けず、理由も示しませんでした。もう一度お試しください。",
+      "windows_runtime": "Qortinoに必要な部品がWindowsにありません：MicrosoftのVisual C++パッケージ（x64）。Microsoftからインストールして、もう一度試してください。"
     },
     "models": {
       "add_file": "モデルファイルを追加…",

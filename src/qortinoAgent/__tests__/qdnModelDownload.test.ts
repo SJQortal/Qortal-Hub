@@ -18,6 +18,7 @@ vi.mock('../deviceTier', async (importOriginal) => ({
 }));
 
 import { isRunningPublicNodeAtom } from '../../atoms/global';
+import { resetQortinoComputerCheckForTests } from '../computerCheck';
 import { QortinoInstallError } from '../download';
 import { MAX_TRIES_WITHOUT_PROGRESS } from '../installJob';
 import type { QortinoModelSpec } from '../manifest';
@@ -103,6 +104,40 @@ describe('downloading another model from QDN, with retries', () => {
       code: 'public_node',
     });
     expect(fake.downloadQdnModel).toHaveBeenCalledTimes(1);
+  });
+
+  it('downloads nothing where Qortino cannot run', async () => {
+    const failed = 'qortino_load_failed:windows_runtime';
+    window.qortinoLlm = {
+      checkComputer: async () => ({ ok: false, failure: failed }),
+    } as unknown as Window['qortinoLlm'];
+    try {
+      const failure = await run().done.catch((error: unknown) => error);
+      expect((failure as QdnModelDownloadError).failure).toEqual({
+        code: 'cannot_run',
+        failure: failed,
+      });
+      expect(fake.downloadQdnModel).not.toHaveBeenCalled();
+    } finally {
+      delete window.qortinoLlm;
+      resetQortinoComputerCheckForTests();
+    }
+  });
+
+  it('is cancelled at once while the computer is tried out', async () => {
+    window.qortinoLlm = {
+      checkComputer: () => new Promise(() => undefined),
+    } as unknown as Window['qortinoLlm'];
+    try {
+      const controller = new AbortController();
+      const { done } = run({ signal: controller.signal });
+      controller.abort();
+      await expect(done).rejects.toMatchObject({ code: 'cancelled' });
+      expect(fake.downloadQdnModel).not.toHaveBeenCalled();
+    } finally {
+      delete window.qortinoLlm;
+      resetQortinoComputerCheckForTests();
+    }
   });
 
   it('tries again when peers stop sending, and carries on', async () => {

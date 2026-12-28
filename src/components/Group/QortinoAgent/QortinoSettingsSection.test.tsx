@@ -7,6 +7,7 @@ import {
 } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import '../../../i18n/i18n';
+import { resetQortinoComputerCheckForTests } from '../../../qortinoAgent/computerCheck';
 import { QORTINO_MODEL } from '../../../qortinoAgent/manifest';
 import {
   ensureQortinoModel,
@@ -42,6 +43,8 @@ function renderSection(
 describe("Qortino's settings", () => {
   afterEach(() => {
     delete window.qortinoLlm;
+    delete (Element.prototype as Partial<Element>).scrollIntoView;
+    resetQortinoComputerCheckForTests();
     resetQortinoModelSessionForTests();
     resetQortinoSettingsForTests();
     localStorage.clear();
@@ -54,6 +57,44 @@ describe("Qortino's settings", () => {
         screen.getByRole('heading', { name: heading })
       ).toBeInTheDocument();
     }
+  });
+
+  it('tries out the computer when asked to, and says how it went', async () => {
+    const checkComputer = vi.fn(async () => ({
+      ok: true,
+      cardFails: false,
+      rosetta: false,
+      report: 'First try: works',
+    }));
+    window.qortinoLlm = { checkComputer } as unknown as Window['qortinoLlm'];
+    const scrolledTo: string[] = [];
+    // jsdom has none.
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolledTo.push(this.textContent ?? '');
+    };
+    renderSection();
+    const button = screen.getByRole('button', {
+      name: 'Check whether Qortino can run here',
+    });
+    expect(checkComputer).not.toHaveBeenCalled();
+    fireEvent.click(button);
+    expect(button).toBeDisabled();
+    expect(
+      await screen.findByText('Qortino can run on this computer.')
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole('button', { name: 'Copy report' })
+    ).toBeInTheDocument();
+    expect(scrolledTo).toEqual([
+      'Qortino can run on this computer.Copy report',
+    ]);
+
+    checkComputer.mockRejectedValueOnce(new Error('disk full'));
+    fireEvent.click(button);
+    expect(
+      await screen.findByText('The check itself did not work: disk full')
+    ).toBeInTheDocument();
+    expect(checkComputer).toHaveBeenCalledWith({ again: true, gpu: true });
   });
 
   it('changes answers, text size, keep-ready, the Enter key and the graphics card', () => {

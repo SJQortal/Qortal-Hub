@@ -12,7 +12,10 @@ It is off until the user opens it. Nothing is downloaded unless they ask.
 - **Sidebar → Qortino AI**, or a click on Qortino on Home, opens a panel on
   the right of the window, over whatever is open (Home, a Q-App, Q-Chat).
   The panel can be made wider, and Escape closes it.
-- **First open:** a download screen. Qortino's model (Qwen3 4B Instruct 2507,
+- **First open:** a download screen. It first tries out whether Qortino can run
+  on this computer, which takes a second or two. Where he can't, nothing is
+  downloaded: the screen says why, what helps, and offers a report to copy.
+  Otherwise the download is offered. Qortino's model (Qwen3 4B Instruct 2507,
   Apache-2.0, 2.3 GB) comes from QDN, published under the name `Qortino AI`.
   The download runs as a job of its own: it keeps going when the panel
   closes, retries when peers stop sending, resumes after Hub restarts, and
@@ -53,8 +56,8 @@ It is off until the user opens it. Nothing is downloaded unless they ask.
   The curated answers and Qortino's persona work with every model.
 
 - **Settings:** answer length, text size, Enter sends, how long the model
-  stays loaded after closing, graphics card on/off, delete all chats, remove
-  Qortino's model.
+  stays loaded after closing, graphics card on/off, "Check whether Qortino can
+  run here" with a report to copy, delete all chats, remove Qortino's model.
 - **Home:** Qortino moves (looks around, blinks, hops, dozes at night),
   now and then says a line in a speech bubble, can be tickled (press and
   hold), and once a model is on the computer there is an "Ask Qortino…" box
@@ -72,11 +75,39 @@ Renderer (React)
 Electron main
   electron/src/qortino-llm.ts         IPC handlers, model process, downloads
   electron/src/qortino-llm-files.ts   Qortino folder, sha256, .part resume
+  electron/src/qortino-llm-check.ts   can Qortino run here, and the report
     │  utilityProcess messages (qortino-llm-protocol.ts)
 Model process
   electron/src/qortino-llm-worker.ts  node-llama-cpp (llama.cpp)
+  electron/src/qortino-llm-engine.ts  why the engine does not start
   electron/src/qortino-llm-memory.ts  Linux memory library, what a model runs on
 ```
+
+- **Can Qortino run here?** `qortino:checkComputer` writes a model of 0.6 MB
+  (`qortino-llm-tiny-model.ts`, made up in code: the same kind and packing as
+  Qortino's own, random weights), and a model process of its own opens it and
+  calculates with it, on the graphics card where there is one and it is allowed.
+  When that crashes, can't calculate or gives no answer for two minutes, another
+  process tries the processor alone. When that works, the page switches "Use
+  the graphics card" off and says so: a real model may open on that card, and
+  then end with its first answer. A computer that passed is not checked again
+  until Hub restarts, except with the button in the settings, or when the card
+  is switched on or off. The downloads ask it too (`computerCheck.ts`), so a
+  download Hub carries on with after a restart stops as well. A check that
+  itself fails (a full disk) stops nothing. It says that the engine runs, not
+  that a model fits the memory.
+- **Every way a load can end has a reason** (`QortinoLoadFailure` in
+  `qortino-llm-protocol.ts`), translated by the page (`loadError.ts`): too
+  little memory, ended by the system, crashed, a damaged or unknown file, a
+  Linux or a processor that is too old, Microsoft's Visual C++ files missing on
+  Windows, Hub for Intel Macs on an Apple chip. For an engine that does not
+  start, `qortino-llm-engine.ts` looks for the reason itself: node-llama-cpp
+  only says that it found none. For a model that does not open, the reason is
+  in the engine's log. An engine that is started a second time in one process
+  may lose that log (`unexplained`), so a refused load ends the process, and
+  the next try gets a new one.
+- **Apple chips** have one engine, for the graphics card and the processor;
+  "processor only" is that engine with no layers on the card.
 
 - **The model runs in an Electron utility process**, started on the first
   load and stopped on unload. A model that makes llama.cpp abort takes that
@@ -84,10 +115,7 @@ Model process
   and loads again. A crash while loading on the graphics card is followed by a
   load on the processor, and the model stays there until Hub restarts, "Use the
   graphics card" is switched off and on, or a load on the processor fails too.
-  A load that crashed, was ended by the system or needs more memory than is
-  free says so in its error (`loadFailedMessage` in `qortino-llm-protocol.ts`),
-  and the page translates it (`loadError.ts`); the engine's other errors are
-  shown as they come. The settings say what the loaded model runs on, and why
+  The settings say what the loaded model runs on, and why
   it is not on the graphics card: no card the engine can use, too little free
   memory on it, or a failed load. When the process ends by itself, the page
   hears `modelLost` and forgets the model.

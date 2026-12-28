@@ -4,6 +4,7 @@
  * without loading any of the download code.
  */
 import type { DownloadProgress, QortinoInstallErrorCode } from './download';
+import { qortinoComputerErrorText } from './loadError';
 import { formatBytes } from './manifest';
 import type { QortinoInstallState } from './store';
 
@@ -12,7 +13,9 @@ export type QortinoInstallJobError =
       code: Exclude<QortinoInstallErrorCode, 'cancelled'> | 'generic';
       detail?: string;
     }
-  | { code: 'low_storage'; neededBytes: number; freeBytes: number };
+  | { code: 'low_storage'; neededBytes: number; freeBytes: number }
+  /** Qortino can't run on this computer: nothing is downloaded. */
+  | { code: 'cannot_run'; failure: string };
 
 export type QortinoInstallJobStatus =
   | 'idle'
@@ -177,6 +180,9 @@ export function qortinoInstallErrorText(
       needed: formatBytes(error.neededBytes),
       free: formatBytes(error.freeBytes),
     });
+  }
+  if (error.code === 'cannot_run') {
+    return qortinoComputerErrorText(error.failure, t);
   }
   return t(`core:qortino_agent.error.${error.code}`);
 }

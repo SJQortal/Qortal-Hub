@@ -1455,6 +1455,19 @@
       "retry": "riprova",
       "subtitle": "Offline · {{model}}"
     },
+    "check": {
+      "again": "Controlla di nuovo",
+      "button": "Controlla se Qortino può funzionare qui",
+      "cannot_title": "Così com'è, Qortino non può funzionare su questo computer",
+      "checking": "Prova per vedere se Qortino può funzionare su questo computer…",
+      "copy_report": "Copia il rapporto",
+      "crashed": "Il motore di Qortino si blocca su questo computer (codice {{code}}).",
+      "get_runtime": "Scaricalo da Microsoft",
+      "not_checked": "Il controllo stesso non è riuscito: {{reason}}",
+      "works": "Qortino può funzionare su questo computer.",
+      "works_processor": "Qortino può funzionare su questo computer, ma non sulla sua scheda grafica. Per questo Hub ha disattivato «{{setting}}» nelle sue impostazioni.",
+      "works_rosetta": "Qortino può funzionare su questo computer, ma lentamente: questo è Hub per Mac Intel, e questo Mac ha un chip Apple. Con Hub per chip Apple risponde molto più in fretta."
+    },
     "error": {
       "checksum": "Una parte scaricata era danneggiata, quindi è stata eliminata. Riprova.",
       "detail": "Dettagli: {{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "Rilascia chat"
     },
     "model_error": {
+      "bad_file": "Il file del modello è danneggiato o di un tipo che Qortino non può usare ({{detail}}). Rimuovi il modello, poi scaricalo o aggiungilo di nuovo.",
       "crashed": "Il modello si è bloccato durante il caricamento (codice {{code}}).",
       "killed": "Il sistema ha fermato il modello, probabilmente perché la memoria era esaurita. Chiudi altri programmi o scegli un modello più piccolo.",
       "memory": "Questo modello ha bisogno di circa {{needed}} di memoria libera sul processore, e ce ne sono {{free}} liberi. Chiudi altri programmi o scegli un modello più piccolo.",
-      "stopped": "Il modello si è fermato mentre rispondeva. Chiedi di nuovo per riavviarlo."
+      "no_answer": "Il motore di Qortino non ha risposto per due minuti. Riavvia il computer e riprova. Se non basta, aggiorna il driver della scheda grafica.",
+      "no_engine": "Il motore di Qortino non si avvia su questo computer: {{detail}}",
+      "no_file": "Il file del modello non c'è più. Scaricalo o aggiungilo di nuovo.",
+      "no_room": "C'è troppo poca memoria libera per questo modello. Chiudi altri programmi o scegli un modello più piccolo.",
+      "old_linux": "Questo Linux è troppo vecchio per il motore di Qortino. Serve Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 o uno più recente.",
+      "old_processor": "Al processore di questo computer manca qualcosa che serve al motore di Qortino.",
+      "rosetta": "Questo è Hub per Mac Intel, e questo Mac ha un chip Apple. A Qortino serve Hub per chip Apple: installa quella versione.",
+      "stopped": "Il modello si è fermato mentre rispondeva. Chiedi di nuovo per riavviarlo.",
+      "unexplained": "Il motore di Qortino non è riuscito ad aprire il modello e non ha detto perché. Riprova.",
+      "windows_runtime": "A Windows manca una parte che serve a Qortino: il pacchetto Visual C++ di Microsoft (x64). Installalo da Microsoft, poi riprova."
     },
     "models": {
       "add_file": "Aggiungi un file di modello…",

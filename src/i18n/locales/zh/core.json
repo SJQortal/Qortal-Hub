@@ -1455,6 +1455,19 @@
       "retry": "重试",
       "subtitle": "离线 · {{model}}"
     },
+    "check": {
+      "again": "重新检查",
+      "button": "检查 Qortino 能否在这里运行",
+      "cannot_title": "目前 Qortino 无法在这台电脑上运行",
+      "checking": "正在试验 Qortino 能否在这台电脑上运行…",
+      "copy_report": "复制报告",
+      "crashed": "Qortino 的引擎在这台电脑上崩溃（代码 {{code}}）。",
+      "get_runtime": "从 Microsoft 获取",
+      "not_checked": "检查本身没有成功：{{reason}}",
+      "works": "Qortino 可以在这台电脑上运行。",
+      "works_processor": "Qortino 可以在这台电脑上运行，但不能在显卡上运行。因此 Hub 已在他的设置中关闭“{{setting}}”。",
+      "works_rosetta": "Qortino 可以在这台电脑上运行，但很慢：这是适用于 Intel Mac 的 Hub，而这台 Mac 使用 Apple 芯片。使用适用于 Apple 芯片的 Hub，回答会快得多。"
+    },
     "error": {
       "checksum": "下载的部分已损坏，已将其删除。请重试。",
       "detail": "详情：{{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "取消置顶"
     },
     "model_error": {
+      "bad_file": "模型文件已损坏，或属于 Qortino 无法使用的类型（{{detail}}）。请移除该模型，然后重新下载或添加。",
       "crashed": "模型在加载时崩溃（代码 {{code}}）。",
       "killed": "系统停止了模型，很可能是因为内存不足。请关闭其他程序，或选择更小的模型。",
       "memory": "在处理器上运行这个模型大约需要 {{needed}} 可用内存，目前可用 {{free}}。请关闭其他程序，或选择更小的模型。",
-      "stopped": "模型在回答时停止了。再问一次即可重新启动。"
+      "no_answer": "Qortino 的引擎两分钟没有响应。请重启电脑后再试。如果没有帮助，请更新显卡驱动。",
+      "no_engine": "Qortino 的引擎无法在这台电脑上启动：{{detail}}",
+      "no_file": "模型文件已经不在了。请重新下载或添加。",
+      "no_room": "可用内存太少，无法运行此模型。请关闭其他程序，或选择更小的模型。",
+      "old_linux": "这个 Linux 对 Qortino 的引擎来说太旧了。需要 Ubuntu 22.04、Linux Mint 21、Debian 12、Fedora 36 或更新的版本。",
+      "old_processor": "这台电脑的处理器缺少 Qortino 引擎所需的功能。",
+      "rosetta": "这是适用于 Intel Mac 的 Hub，而这台 Mac 使用 Apple 芯片。Qortino 需要适用于 Apple 芯片的 Hub：请安装该版本。",
+      "stopped": "模型在回答时停止了。再问一次即可重新启动。",
+      "unexplained": "Qortino 的引擎无法打开模型，也没有说明原因。请重试。",
+      "windows_runtime": "Windows 缺少 Qortino 需要的部分：Microsoft 的 Visual C++ 软件包（x64）。请从 Microsoft 安装，然后重试。"
     },
     "models": {
       "add_file": "添加模型文件…",

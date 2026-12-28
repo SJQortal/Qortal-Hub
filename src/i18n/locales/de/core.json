@@ -1455,6 +1455,19 @@
       "retry": "erneut versuchen",
       "subtitle": "Offline · {{model}}"
     },
+    "check": {
+      "again": "Noch einmal prüfen",
+      "button": "Prüfen, ob Qortino hier läuft",
+      "cannot_title": "So kann Qortino auf diesem Computer nicht laufen",
+      "checking": "Es wird ausprobiert, ob Qortino auf diesem Computer läuft…",
+      "copy_report": "Bericht kopieren",
+      "crashed": "Qortinos Programmteil für Modelle stürzt auf diesem Computer ab (Code {{code}}).",
+      "get_runtime": "Von Microsoft holen",
+      "not_checked": "Die Prüfung selbst hat nicht funktioniert: {{reason}}",
+      "works": "Qortino kann auf diesem Computer laufen.",
+      "works_processor": "Qortino kann auf diesem Computer laufen, aber nicht auf der Grafikkarte. Darum hat Hub „{{setting}}“ in seinen Einstellungen ausgeschaltet.",
+      "works_rosetta": "Qortino kann auf diesem Computer laufen, aber langsam: Das ist Hub für Intel-Macs, und dieser Mac hat einen Apple-Chip. Mit Hub für Apple-Chips antwortet er viel schneller."
+    },
     "error": {
       "checksum": "Ein heruntergeladener Teil war beschädigt und wurde gelöscht. Bitte versuch es noch einmal.",
       "detail": "Details: {{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "Chat lösen"
     },
     "model_error": {
+      "bad_file": "Die Datei des Modells ist beschädigt oder von einer Art, die Qortino nicht nutzen kann ({{detail}}). Entferne das Modell und lade es neu herunter oder füge es neu hinzu.",
       "crashed": "Das Modell ist beim Laden abgestürzt (Code {{code}}).",
       "killed": "Das System hat das Modell beendet, wahrscheinlich weil der Arbeitsspeicher voll war. Schließe andere Programme oder wähle ein kleineres Modell.",
       "memory": "Dieses Modell braucht auf dem Prozessor etwa {{needed}} freien Arbeitsspeicher, frei sind {{free}}. Schließe andere Programme oder wähle ein kleineres Modell.",
-      "stopped": "Das Modell hat beim Antworten angehalten. Frag noch einmal, um es neu zu starten."
+      "no_answer": "Qortinos Programmteil für Modelle hat zwei Minuten lang nicht geantwortet. Starte den Computer neu und versuche es noch einmal. Hilft das nicht, aktualisiere den Treiber der Grafikkarte.",
+      "no_engine": "Qortinos Programmteil für Modelle startet auf diesem Computer nicht: {{detail}}",
+      "no_file": "Die Datei des Modells ist nicht mehr da. Lade sie herunter oder füge sie neu hinzu.",
+      "no_room": "Für dieses Modell ist zu wenig Arbeitsspeicher frei. Schließe andere Programme oder wähle ein kleineres Modell.",
+      "old_linux": "Dieses Linux ist zu alt für Qortino. Er braucht Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 oder ein neueres.",
+      "old_processor": "Dem Prozessor dieses Computers fehlt etwas, das Qortino braucht.",
+      "rosetta": "Das ist Hub für Intel-Macs, und dieser Mac hat einen Apple-Chip. Qortino braucht Hub für Apple-Chips: Installiere diese Version.",
+      "stopped": "Das Modell hat beim Antworten angehalten. Frag noch einmal, um es neu zu starten.",
+      "unexplained": "Qortinos Programmteil für Modelle konnte das Modell nicht öffnen und hat keinen Grund genannt. Bitte versuche es noch einmal.",
+      "windows_runtime": "Windows fehlt ein Teil, den Qortino braucht: Microsofts Visual-C++-Paket (x64). Installiere es von Microsoft und versuche es dann noch einmal."
     },
     "models": {
       "add_file": "Modelldatei hinzufügen…",

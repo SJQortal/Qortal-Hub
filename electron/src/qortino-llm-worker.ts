@@ -8,10 +8,18 @@
  * conversation; llama.cpp keeps what it read last time, so only the new part
  * of the prompt is read again.
  */
+import {
+  engineFailure,
+  errorDetail,
+  hasProcessorEngine,
+} from './qortino-llm-engine';
 import { loadQortinoMemory, modelPlacement } from './qortino-llm-memory';
 import {
+  isLoadFailedMessage,
   loadFailedMessage,
   QORTINO_WORKER_EVENT,
+  type QortinoCheckReply,
+  type QortinoLoadFailure,
   type QortinoModelPlacement,
   type QortinoOffCardReason,
   type QortinoWorkerReply,
@@ -69,14 +77,37 @@ function errorMessage(error: unknown): string {
   return String(error);
 }
 
+/**
+ * What the engine said during this load, each line once: it tries a model
+ * several times, and its errors only say that it failed.
+ */
+const engineSaid = new Set<string>();
+
+function listenToEngine(level: string, message: string): void {
+  const line = message.trim();
+  if (!line) return;
+  engineSaid.add(line);
+  console.error(`[qortino] ${level}: ${line}`);
+}
+
 async function getLlama(): Promise<any> {
   if (llama) return llama;
-  lib ??= await importEsm('node-llama-cpp');
-  llama = await lib.getLlama({
-    gpu: llamaGpu,
-    logLevel: lib.LlamaLogLevel?.error ?? 'error',
-  });
+  try {
+    lib ??= await importEsm('node-llama-cpp');
+    llama = await lib.getLlama({
+      gpu: llamaGpu === false && !hasProcessorEngine() ? 'auto' : llamaGpu,
+      logLevel: lib.LlamaLogLevel?.error ?? 'error',
+      logger: listenToEngine,
+    });
+  } catch (error) {
+    throw new Error(loadFailedMessage(engineFailure(error)));
+  }
   return llama;
+}
+
+/** Runs models on the processor: its own engine, or the card not allowed. */
+function isOnProcessor(instance: any): boolean {
+  return instance.gpu === false || llamaGpu === false;
 }
 
 /**
@@ -166,12 +197,18 @@ async function openOnProcessor(
   modelPath: string,
   nCtx: number
 ): Promise<Opened> {
-  const model = await loadFile(instance, modelPath);
+  const load = () =>
+    loadFile(
+      instance,
+      modelPath,
+      instance.gpu === false ? {} : { gpuLayers: 0 }
+    );
+  const model = await load();
   try {
     return await withContext(model, nCtx);
   } catch (error) {
     if (nCtx <= SMALL_WINDOW) throw error;
-    return withContext(await loadFile(instance, modelPath), SMALL_WINDOW);
+    return withContext(await load(), SMALL_WINDOW);
   }
 }
 
@@ -182,18 +219,75 @@ type LoadReply = {
   loadMs: number;
 } & QortinoModelPlacement;
 
+/** The engine only says that the model failed to load. */
+function loadFailure(error: unknown): QortinoLoadFailure | null {
+  const refused = memory?.refusedBlock();
+  if (refused) {
+    const [needed, free] = refused;
+    return { reason: 'memory', needed, free };
+  }
+  const log = [...engineSaid];
+  if (isOutOfRoom(error) || log.some((line) => /\ballocat/i.test(line))) {
+    return { reason: 'no_room' };
+  }
+  // A part of the model that is gone. Any other trouble with reading a file
+  // (no permission, a broken disk) is told as the system tells it.
+  const { code } = (error ?? {}) as { code?: string };
+  if (code) return code === 'ENOENT' ? { reason: 'no_file' } : null;
+  const said = errorMessage(error);
+  const unexplained = /^Failed to load model/i.test(said);
+  if (unexplained && !log.length) return { reason: 'unexplained' };
+  if (unexplained || /\bGGUF\b/i.test(said)) {
+    // "llama_model_load: error loading model: unknown …", and then once more
+    // that it failed.
+    const [cause = said] = log;
+    return {
+      reason: 'bad_file',
+      detail: errorDetail(cause.replace(/^.*error loading model: /, '')),
+    };
+  }
+  return null;
+}
+
 async function loadModel(args: LoadArgs): Promise<LoadReply> {
-  // One an earlier load got around is not this one's.
+  // What an earlier load got around is not this one's.
   memory?.refusedBlock();
+  engineSaid.clear();
   try {
     return await openModel(args);
   } catch (error) {
-    // The engine only says that the model failed to load.
-    const refused = memory?.refusedBlock();
-    if (!refused) throw error;
-    const [needed, free] = refused;
-    throw new Error(loadFailedMessage({ reason: 'memory', needed, free }));
+    const failure = isLoadFailedMessage(errorMessage(error))
+      ? null
+      : loadFailure(error);
+    throw failure ? new Error(loadFailedMessage(failure)) : error;
   }
+}
+
+/** Tokens of the tiny model: any will do. */
+const CHECK_TOKENS = [72, 101, 108, 108, 111];
+
+/** Open a model and calculate with it, to see whether that works here. */
+async function check(args: LoadArgs): Promise<QortinoCheckReply> {
+  const startedAt = Date.now();
+  const {
+    loaded: _loaded,
+    path: _path,
+    loadMs: _ms,
+    ...placement
+  } = await loadModel({ ...args, nCtx: 512 });
+  const { sequence } = requireLoaded();
+  for await (const token of sequence.evaluate(CHECK_TOKENS)) {
+    if (token !== undefined) break;
+  }
+  const instance = llama;
+  const vram = await instance.getVramState().catch(() => null);
+  return {
+    ...placement,
+    cards: await instance.getGpuDeviceNames().catch(() => []),
+    cardMemory: { total: vram?.total ?? 0, free: vram?.free ?? 0 },
+    engine: String(instance.llamaCppRelease?.release ?? ''),
+    ms: Date.now() - startedAt,
+  };
 }
 
 async function openModel(args: LoadArgs): Promise<LoadReply> {
@@ -223,19 +317,29 @@ async function openModel(args: LoadArgs): Promise<LoadReply> {
   let opened: Opened;
   try {
     try {
-      opened =
-        instance.gpu === false
-          ? await openOnProcessor(instance, args.path, nCtx)
-          : await openOnCard(instance, args.path, nCtx);
+      opened = isOnProcessor(instance)
+        ? await openOnProcessor(instance, args.path, nCtx)
+        : await openOnCard(instance, args.path, nCtx);
     } catch (error) {
       // Not enough graphics memory, or a driver that would not take it: the
       // processor can still run it.
-      if (instance.gpu === false) throw error;
+      if (isOnProcessor(instance)) throw error;
+      const saidOnCard = [...engineSaid];
+      engineSaid.clear();
       await disposeLlama();
       llamaGpu = false;
       offCard = isOutOfRoom(error) ? 'no_room' : 'failed';
       instance = await getLlama();
-      opened = await openOnProcessor(instance, args.path, nCtx);
+      try {
+        opened = await openOnProcessor(instance, args.path, nCtx);
+      } catch (second) {
+        // On an Apple chip both are one engine, which may lose its voice when
+        // it is started again.
+        if (!engineSaid.size) {
+          for (const line of saidOnCard) engineSaid.add(line);
+        }
+        throw second;
+      }
     }
   } catch (error) {
     await disposeLlama();
@@ -416,6 +520,8 @@ function handle(request: QortinoWorkerRequest): void {
   const epoch = cancelEpoch;
   const run = async () => {
     switch (request.op) {
+      case 'check':
+        return check(request.args as LoadArgs);
       case 'load':
         return loadModel(request.args as Parameters<typeof loadModel>[0]);
       case 'warmup':

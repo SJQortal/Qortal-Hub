@@ -1455,6 +1455,19 @@
       "retry": "yritä uudelleen",
       "subtitle": "Offline · {{model}}"
     },
+    "check": {
+      "again": "Tarkista uudelleen",
+      "button": "Tarkista, voiko Qortino toimia täällä",
+      "cannot_title": "Qortino ei voi toimia tällä tietokoneella tällaisenaan",
+      "checking": "Kokeillaan, voiko Qortino toimia tällä tietokoneella…",
+      "copy_report": "Kopioi raportti",
+      "crashed": "Qortinon moottori kaatuu tällä tietokoneella (koodi {{code}}).",
+      "get_runtime": "Hae Microsoftilta",
+      "not_checked": "Itse tarkistus ei onnistunut: {{reason}}",
+      "works": "Qortino voi toimia tällä tietokoneella.",
+      "works_processor": "Qortino voi toimia tällä tietokoneella, mutta ei sen näytönohjaimella. Siksi Hub kytki hänen asetuksistaan pois kohdan ”{{setting}}”.",
+      "works_rosetta": "Qortino voi toimia tällä tietokoneella, mutta hitaasti: tämä on Hub Intel-Maceille, ja tässä Macissa on Applen siru. Applen siruille tehdyllä Hubilla hän vastaa paljon nopeammin."
+    },
     "error": {
       "checksum": "Ladattu osa oli vioittunut, joten se poistettiin. Yritä uudelleen.",
       "detail": "Tiedot: {{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "Irrota keskustelu"
     },
     "model_error": {
+      "bad_file": "Mallin tiedosto on vioittunut tai sellaista tyyppiä, jota Qortino ei voi käyttää ({{detail}}). Poista malli ja lataa tai lisää se uudelleen.",
       "crashed": "Malli kaatui latauksen aikana (koodi {{code}}).",
       "killed": "Järjestelmä pysäytti mallin, todennäköisesti koska muisti loppui. Sulje muita ohjelmia tai valitse pienempi malli.",
       "memory": "Tämä malli tarvitsee suorittimella noin {{needed}} vapaata muistia, ja vapaana on {{free}}. Sulje muita ohjelmia tai valitse pienempi malli.",
-      "stopped": "Malli pysähtyi kesken vastauksen. Kysy uudelleen, niin se käynnistyy."
+      "no_answer": "Qortinon moottori ei vastannut kahteen minuuttiin. Käynnistä tietokone uudelleen ja yritä uudelleen. Jos se ei auta, päivitä näytönohjaimen ajuri.",
+      "no_engine": "Qortinon moottori ei käynnisty tällä tietokoneella: {{detail}}",
+      "no_file": "Mallin tiedostoa ei enää ole. Lataa tai lisää se uudelleen.",
+      "no_room": "Tälle mallille on liian vähän vapaata muistia. Sulje muita ohjelmia tai valitse pienempi malli.",
+      "old_linux": "Tämä Linux on liian vanha Qortinon moottorille. Se tarvitsee Ubuntu 22.04:n, Linux Mint 21:n, Debian 12:n, Fedora 36:n tai uudemman.",
+      "old_processor": "Tämän tietokoneen suorittimesta puuttuu jotain, mitä Qortinon moottori tarvitsee.",
+      "rosetta": "Tämä on Hub Intel-Maceille, ja tässä Macissa on Applen siru. Qortino tarvitsee Applen siruille tehdyn Hubin: asenna se versio.",
+      "stopped": "Malli pysähtyi kesken vastauksen. Kysy uudelleen, niin se käynnistyy.",
+      "unexplained": "Qortinon moottori ei voinut avata mallia eikä kertonut syytä. Yritä uudelleen.",
+      "windows_runtime": "Windowsista puuttuu osa, jonka Qortino tarvitsee: Microsoftin Visual C++ -paketti (x64). Asenna se Microsoftilta ja yritä sitten uudelleen."
     },
     "models": {
       "add_file": "Lisää mallitiedosto…",

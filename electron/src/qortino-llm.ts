@@ -16,6 +16,11 @@ import os from 'os';
 import path from 'path';
 import { myCapacitorApp } from '.';
 import { requireMainWindowSender } from './main-window-policy';
+import {
+  checkComputer,
+  isRosetta,
+  wasKilledForMemory,
+} from './qortino-llm-check';
 import { sessionHop } from './qortino-llm-net';
 import {
   loadFailedMessage,
@@ -193,15 +198,6 @@ let loadTurn = 0;
 const MAX_LOAD_TRIES = 3;
 
 /**
- * Ended by SIGKILL, on Linux what the system does to get memory back.
- * Electron reports it as 9, not as the 137 a shell shows; a crash is 128 and
- * more (132 for SIGILL).
- */
-function wasKilledForMemory(code: number): boolean {
-  return process.platform === 'linux' && code === 9;
-}
-
-/**
  * Load a model, on the graphics card when that is allowed. A model that takes
  * its process down there is loaded again on the processor, and from then on
  * only there.
@@ -228,6 +224,9 @@ async function loadModel(
       if (!(error instanceof ModelProcessEnded)) {
         // It fits nowhere now: the next load gives the card another try.
         cpuOnlyModels.delete(modelPath);
+        // Started a second time in one process, the engine may not say what
+        // is wrong.
+        stopIdleWorker();
         throw error;
       }
       if (!error.died) throw error;
@@ -244,7 +243,9 @@ async function loadModel(
         loadFailedMessage(
           killed
             ? { reason: 'killed' }
-            : { reason: 'crashed', code: error.code }
+            : isRosetta()
+              ? { reason: 'rosetta' }
+              : { reason: 'crashed', code: error.code }
         )
       );
     }
@@ -260,9 +261,11 @@ async function unloadWorker(): Promise<void> {
   const child = worker;
   if (!child) return;
   await callWorker('unload');
-  if (worker === child && (pendingByWorker.get(child)?.size ?? 0) === 0) {
-    stopQortinoWorker();
-  }
+  if (worker === child) stopIdleWorker();
+}
+
+function stopIdleWorker(): void {
+  if (worker && pendingFor(worker).size === 0) stopQortinoWorker();
 }
 
 export function stopQortinoWorker(): void {
@@ -348,6 +351,10 @@ export function registerQortinoLlmIpcHandlers(options: {
       gpu: lastGpu,
     };
   });
+
+  handle('qortino:checkComputer', async (_event, args) =>
+    checkComputer({ again: args.again === true, gpu: args.gpu !== false })
+  );
 
   handle('qortino:getStoragePaths', async () => {
     const rootDir = qortinoRoot();
@@ -508,12 +515,12 @@ export function registerQortinoLlmIpcHandlers(options: {
   handle('qortino:loadModel', async (_event, args) => {
     const modelPath = String(args.path || '');
     if (!isLoadableModelPath(qortinoRoot(), picked(), modelPath)) {
-      throw new Error('Not a model file Qortino can load');
+      throw new Error(loadFailedMessage({ reason: 'no_file' }));
     }
     // Checked without waiting, so an unload sent after this load can never
     // reach the model process before it.
     if (!fs.existsSync(modelPath)) {
-      throw new Error('The model file is missing');
+      throw new Error(loadFailedMessage({ reason: 'no_file' }));
     }
     const result = await loadModel(
       modelPath,

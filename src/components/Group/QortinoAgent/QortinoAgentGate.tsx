@@ -20,6 +20,10 @@ import {
 import { useTranslation } from 'react-i18next';
 import { isRunningPublicNodeAtom } from '../../../atoms/global';
 import {
+  checkQortinoComputer,
+  useQortinoComputerCheck,
+} from '../../../qortinoAgent/computerCheck';
+import {
   checkDeviceForModel,
   readDeviceTier,
   type DeviceCheck,
@@ -47,6 +51,7 @@ import {
   QORTINO_MODEL,
 } from '../../../qortinoAgent/manifest';
 import type { QortinoInstallState } from '../../../qortinoAgent/store';
+import { QortinoComputerCheck } from './QortinoComputerCheck';
 
 type Props = {
   /** Called as an assemble starts, so the panel can load the chat code meanwhile. */
@@ -78,8 +83,11 @@ export function QortinoAgentGate({
   const installing = isQortinoInstallJobActive(job);
   const retrying = job.status === 'retrying';
   const progress = installing ? job.progress : null;
+  const computer = useQortinoComputerCheck();
+  const cannotRun = !installing && computer.result?.ok === false;
+  // That Qortino can't run here is said in full by QortinoComputerCheck.
   const error =
-    job.status === 'failed' && job.error
+    job.status === 'failed' && job.error && job.error.code !== 'cannot_run'
       ? {
           message: qortinoInstallErrorText(job.error, t),
           detail:
@@ -110,6 +118,11 @@ export function QortinoAgentGate({
     return () => {
       cancelled = true;
     };
+  }, []);
+
+  // Said before anything is downloaded. A download under way has asked.
+  useEffect(() => {
+    if (!isQortinoInstallJobActive()) void checkQortinoComputer();
   }, []);
 
   // Closing the panel leaves the download running; say so once.
@@ -189,7 +202,7 @@ export function QortinoAgentGate({
       {/* The public node can fetch the model, but it is shared, cuts long
           transfers and drops what it fetched: recommend a private node
           before a multi-GB download rather than refusing it. */}
-      {isPublicNode && (
+      {isPublicNode && !cannotRun && (
         <Box
           sx={{
             background: alpha(theme.palette.warning.main, isDark ? 0.16 : 0.12),
@@ -272,7 +285,7 @@ export function QortinoAgentGate({
           >
             {t('core:qortino_agent.gate.disclaimer')}
           </Typography>
-          {onOpenModels && !installing ? (
+          {onOpenModels && !installing && !cannotRun ? (
             <Box
               sx={{
                 alignItems: 'center',
@@ -307,6 +320,8 @@ export function QortinoAgentGate({
           ) : null}
         </>
       )}
+
+      <QortinoComputerCheck />
 
       {installing && progress && (
         <Box sx={{ display: 'flex', flexDirection: 'column', gap: 0.6 }}>
@@ -402,7 +417,7 @@ export function QortinoAgentGate({
         ) : (
           <Button
             variant="contained"
-            disabled={loading}
+            disabled={loading || computer.checking || cannotRun}
             onClick={startInstall}
             sx={{ flex: 1, fontWeight: 800, textTransform: 'none' }}
           >

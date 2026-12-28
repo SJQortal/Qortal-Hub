@@ -11,6 +11,7 @@ import { getDefaultStore } from 'jotai';
 import { isRunningPublicNodeAtom } from '../atoms/global';
 import { isQortinoLlmNativeAvailable } from './qortinoLlm';
 import { executeEvent } from '../utils/events';
+import { qortinoCannotRun } from './computerCheck';
 import { checkDeviceForModel, readDeviceTier } from './deviceTier';
 import {
   chooseQortinoModelLayout,
@@ -158,6 +159,12 @@ async function run(signal: AbortSignal): Promise<void> {
   let triesWithoutProgress = 0;
   let checksumRetries = 0;
   try {
+    const cannotRun = await qortinoCannotRun(signal);
+    if (signal.aborted) throw new QortinoInstallError('cancelled');
+    if (cannotRun) {
+      finish('failed', { error: cannotRun });
+      return;
+    }
     // The old Lite/Standard packs cannot be used any more; their space
     // counts toward the new model.
     await reclaimOldQortinoFiles().catch(() => 0);

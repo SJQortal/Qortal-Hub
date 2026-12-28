@@ -1455,6 +1455,19 @@
       "retry": "réessayer",
       "subtitle": "Hors ligne · {{model}}"
     },
+    "check": {
+      "again": "Vérifier à nouveau",
+      "button": "Vérifier si Qortino peut fonctionner ici",
+      "cannot_title": "Qortino ne peut pas fonctionner sur cet ordinateur en l'état",
+      "checking": "Essai pour savoir si Qortino peut fonctionner sur cet ordinateur…",
+      "copy_report": "Copier le rapport",
+      "crashed": "Le moteur de Qortino plante sur cet ordinateur (code {{code}}).",
+      "get_runtime": "L'obtenir chez Microsoft",
+      "not_checked": "La vérification elle-même n'a pas fonctionné : {{reason}}",
+      "works": "Qortino peut fonctionner sur cet ordinateur.",
+      "works_processor": "Qortino peut fonctionner sur cet ordinateur, mais pas sur sa carte graphique. Hub a donc désactivé « {{setting}} » dans ses réglages.",
+      "works_rosetta": "Qortino peut fonctionner sur cet ordinateur, mais lentement : c'est Hub pour les Mac Intel, et ce Mac a une puce Apple. Avec Hub pour les puces Apple, il répond bien plus vite."
+    },
     "error": {
       "checksum": "Une partie téléchargée était endommagée, elle a donc été supprimée. Veuillez réessayer.",
       "detail": "Détails : {{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "Désépingler la discussion"
     },
     "model_error": {
+      "bad_file": "Le fichier du modèle est endommagé ou d'un type que Qortino ne peut pas utiliser ({{detail}}). Supprimez le modèle, puis téléchargez-le ou ajoutez-le à nouveau.",
       "crashed": "Le modèle a planté pendant le chargement (code {{code}}).",
       "killed": "Le système a arrêté le modèle, sans doute parce que la mémoire était pleine. Fermez d'autres programmes ou choisissez un modèle plus petit.",
       "memory": "Ce modèle a besoin d'environ {{needed}} de mémoire libre sur le processeur, et {{free}} sont libres. Fermez d'autres programmes ou choisissez un modèle plus petit.",
-      "stopped": "Le modèle s'est arrêté pendant la réponse. Reposez la question pour le relancer."
+      "no_answer": "Le moteur de Qortino n'a pas répondu pendant deux minutes. Redémarrez l'ordinateur et réessayez. Si cela n'aide pas, mettez à jour le pilote de la carte graphique.",
+      "no_engine": "Le moteur de Qortino ne démarre pas sur cet ordinateur : {{detail}}",
+      "no_file": "Le fichier du modèle n'est plus là. Téléchargez-le ou ajoutez-le à nouveau.",
+      "no_room": "Il y a trop peu de mémoire libre pour ce modèle. Fermez d'autres programmes ou choisissez un modèle plus petit.",
+      "old_linux": "Ce Linux est trop ancien pour le moteur de Qortino. Il lui faut Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 ou plus récent.",
+      "old_processor": "Il manque au processeur de cet ordinateur quelque chose dont le moteur de Qortino a besoin.",
+      "rosetta": "C'est Hub pour les Mac Intel, et ce Mac a une puce Apple. Qortino a besoin de Hub pour les puces Apple : installez cette version.",
+      "stopped": "Le modèle s'est arrêté pendant la réponse. Reposez la question pour le relancer.",
+      "unexplained": "Le moteur de Qortino n'a pas pu ouvrir le modèle et n'a pas dit pourquoi. Veuillez réessayer.",
+      "windows_runtime": "Il manque à Windows un élément dont Qortino a besoin : le paquet Visual C++ de Microsoft (x64). Installez-le depuis Microsoft, puis réessayez."
     },
     "models": {
       "add_file": "Ajouter un fichier de modèle…",

@@ -25,6 +25,8 @@ const fake = vi.hoisted(() => ({
   handlers: new Map<string, Handler>(),
   processes: [] as FakeModelProcess[],
   window: null as unknown,
+  /** Hub for Intel Macs on an Apple chip. */
+  rosetta: false,
 }));
 
 vi.mock('electron', async () => {
@@ -41,7 +43,13 @@ vi.mock('electron', async () => {
     }
   }
   return {
-    app: { getPath: () => fake.userData, on: () => undefined },
+    app: {
+      getPath: () => fake.userData,
+      on: () => undefined,
+      get runningUnderARM64Translation() {
+        return fake.rosetta;
+      },
+    },
     dialog: {},
     ipcMain: {
       handle: (channel: string, handler: Handler) => {
@@ -134,6 +142,7 @@ describe('a model that takes its process down while loading', () => {
       path.join(os.tmpdir(), 'qortino-crash-')
     );
     fake.processes.length = 0;
+    fake.rosetta = false;
     const contents = Object.assign(new EventEmitter(), {
       isDestroyed: () => false,
       mainFrame: { url: 'capacitor-electron://-/' },
@@ -204,6 +213,25 @@ describe('a model that takes its process down while loading', () => {
     expect(loads()).toEqual(['card', 'processor', 'card']);
   });
 
+  it('names the other version of Hub on a Mac with an Apple chip', async () => {
+    Object.defineProperty(process, 'platform', { value: 'darwin' });
+    fake.rosetta = true;
+    const result = load(modelFile());
+    await crash();
+    await crash();
+    expect(await result).toBe('qortino_load_failed:rosetta');
+  });
+
+  it('is not even tried when its file is gone', async () => {
+    const file = modelFile();
+    fs.rmSync(file);
+    expect(await load(file)).toBe('qortino_load_failed:no_file');
+    expect(await load('/somewhere/else.gguf')).toBe(
+      'qortino_load_failed:no_file'
+    );
+    expect(loads()).toEqual([]);
+  });
+
   it('gets another try on the card when it did not fit the processor', async () => {
     const file = modelFile();
     const result = load(file);
@@ -217,6 +245,23 @@ describe('a model that takes its process down while loading', () => {
     await answer({ gpu: 'vulkan' });
     expect(await again).toEqual({ gpu: 'vulkan' });
     expect(loads()).toEqual(['card', 'processor', 'card']);
+  });
+
+  it('gets a new process after the engine refused it, which says why', async () => {
+    const refused = load(modelFile());
+    await reply({ ok: false, error: 'qortino_load_failed:unexplained' });
+    expect(await refused).toBe('qortino_load_failed:unexplained');
+    const again = load(modelFile());
+    expect(fake.processes).toHaveLength(2);
+    // With another load waiting behind it, the process goes on.
+    const next = load(modelFile());
+    const [{ id }] = latest().posted;
+    latest().emit('message', { type: 'reply', id, ok: false, error: 'no' });
+    expect(await again).toBe('no');
+    await answer({ gpu: 'vulkan' });
+    expect(await next).toEqual({ gpu: 'vulkan' });
+    expect(fake.processes).toHaveLength(2);
+    expect(events()).not.toContain('modelLost');
   });
 
   it('stays off the card when Hub ended the load on the processor', async () => {

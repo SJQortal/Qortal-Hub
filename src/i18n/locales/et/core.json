@@ -1455,6 +1455,19 @@
       "retry": "proovi uuesti",
       "subtitle": "Võrguühenduseta · {{model}}"
     },
+    "check": {
+      "again": "Kontrolli uuesti",
+      "button": "Kontrolli, kas Qortino saab siin töötada",
+      "cannot_title": "Praegu ei saa Qortino selles arvutis töötada",
+      "checking": "Proovin, kas Qortino saab selles arvutis töötada…",
+      "copy_report": "Kopeeri aruanne",
+      "crashed": "Qortino mootor jookseb selles arvutis kokku (kood {{code}}).",
+      "get_runtime": "Hangi Microsoftilt",
+      "not_checked": "Kontroll ise ei õnnestunud: {{reason}}",
+      "works": "Qortino saab selles arvutis töötada.",
+      "works_processor": "Qortino saab selles arvutis töötada, aga mitte graafikakaardil. Seepärast lülitas Hub tema seadetes välja valiku „{{setting}}“.",
+      "works_rosetta": "Qortino saab selles arvutis töötada, aga aeglaselt: see on Hub Inteli Macidele, kuid sellel Macil on Apple'i kiip. Apple'i kiipide Hubiga vastab ta palju kiiremini."
+    },
     "error": {
       "checksum": "Allalaaditud osa oli kahjustatud, seega see kustutati. Proovi uuesti.",
       "detail": "Üksikasjad: {{detail}}",
@@ -1501,10 +1514,20 @@
       "unpin": "Vabasta vestlus"
     },
     "model_error": {
+      "bad_file": "Mudeli fail on kahjustatud või sellist liiki, mida Qortino ei saa kasutada ({{detail}}). Eemalda mudel ning laadi see uuesti alla või lisa uuesti.",
       "crashed": "Mudel jooksis laadimisel kokku (kood {{code}}).",
       "killed": "Süsteem peatas mudeli, tõenäoliselt sellepärast, et mälu sai otsa. Sulge teised programmid või vali väiksem mudel.",
       "memory": "See mudel vajab protsessoril umbes {{needed}} vaba mälu, vaba on {{free}}. Sulge teised programmid või vali väiksem mudel.",
-      "stopped": "Mudel peatus vastamise ajal. Küsi uuesti, et see käivitada."
+      "no_answer": "Qortino mootor ei vastanud kahe minuti jooksul. Taaskäivita arvuti ja proovi uuesti. Kui see ei aita, uuenda graafikakaardi draiverit.",
+      "no_engine": "Qortino mootor ei käivitu selles arvutis: {{detail}}",
+      "no_file": "Mudeli faili pole enam alles. Laadi see alla või lisa uuesti.",
+      "no_room": "Selle mudeli jaoks on liiga vähe vaba mälu. Sulge teised programmid või vali väiksem mudel.",
+      "old_linux": "See Linux on Qortino mootori jaoks liiga vana. Vaja on Ubuntu 22.04, Linux Mint 21, Debian 12, Fedora 36 või uuemat.",
+      "old_processor": "Selle arvuti protsessoril puudub midagi, mida Qortino mootor vajab.",
+      "rosetta": "See on Hub Inteli Macidele, kuid sellel Macil on Apple'i kiip. Qortino vajab Apple'i kiipide Hubi: paigalda see versioon.",
+      "stopped": "Mudel peatus vastamise ajal. Küsi uuesti, et see käivitada.",
+      "unexplained": "Qortino mootor ei suutnud mudelit avada ega öelnud, miks. Palun proovi uuesti.",
+      "windows_runtime": "Windowsil puudub osa, mida Qortino vajab: Microsofti Visual C++ pakett (x64). Paigalda see Microsoftilt ja proovi siis uuesti."
     },
     "models": {
       "add_file": "Lisa mudelifail…",

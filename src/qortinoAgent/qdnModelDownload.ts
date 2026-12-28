@@ -12,6 +12,7 @@
  */
 import { getDefaultStore } from 'jotai';
 import { isRunningPublicNodeAtom } from '../atoms/global';
+import { qortinoCannotRun } from './computerCheck';
 import { checkDeviceForModel, readDeviceTier } from './deviceTier';
 import {
   downloadQdnModel,
@@ -93,6 +94,8 @@ export async function downloadQdnModelWithRetries(
   const damaged = new Map<string, number>();
   // Parts checked in an earlier try are not read and hashed again.
   const verified = new Set<string>();
+  const cannotRun = await qortinoCannotRun(signal);
+  if (cannotRun) throw new QdnModelDownloadError(cannotRun);
   for (;;) {
     if (signal.aborted) throw new QortinoInstallError('cancelled');
     options.onRetry(null);

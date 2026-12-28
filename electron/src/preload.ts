@@ -3249,6 +3249,7 @@ try {
     (options?: unknown): Promise<any> =>
       ipcRenderer.invoke(channel, options ?? {});
   contextBridge.exposeInMainWorld('qortinoLlm', {
+    checkComputer: qortinoInvoke('qortino:checkComputer'),
     getDeviceTier: qortinoInvoke('qortino:getDeviceTier'),
     getStoragePaths: qortinoInvoke('qortino:getStoragePaths'),
     fileExists: qortinoInvoke('qortino:fileExists'),

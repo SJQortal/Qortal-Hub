@@ -9,25 +9,35 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 const ENGINE = `
 const pc = JSON.parse(process.env.PC);
 export const LlamaLogLevel = { error: 'error' };
-export class LlamaChat {}
 export class InsufficientMemoryError extends Error {}
 // What the engine failed to open can be let go of only until it is garbage
 // collected: whoever does so later waits forever.
 const leftover = (owner) => setImmediate(() => (owner.stuck = true));
 const letGo = (owner) => (owner.stuck ? new Promise(() => {}) : undefined);
-const engine = (gpu, own = {}) => ({
+let started = 0;
+const engine = (gpu, logger, own = {}) => ({
   gpu: gpu === false || !pc.driver ? false : 'vulkan',
-  getVramState: async () => ({ total: pc.vram }),
+  llamaCppRelease: { release: 'v1' },
+  getGpuDeviceNames: async () => (pc.driver && pc.vram ? ['A card'] : []),
+  getVramState: async () => ({ total: pc.vram, free: pc.vram / 2 }),
   dispose: async () => letGo(own),
   loadModel: async ({ modelPath, gpuLayers }) => {
-    const onCard = gpu !== false && pc.driver;
+    const onCard = gpu !== false && pc.driver && gpuLayers !== 0;
+    if (pc.fileError) throw Object.assign(new Error('x.gguf'), pc.fileError);
     if (globalThis.held) throw new Error('The last try is still in memory');
     if ((onCard ? pc.cardFails : pc.processorFails) || modelPath === 'big') {
       if (pc.refuses) globalThis.refused = pc.refuses;
       leftover(own);
+      // Twice, and then that it failed, as llama.cpp does.
+      for (const line of [pc.says, pc.says].filter(Boolean)) {
+        logger('error', line);
+        logger('error', 'load_from_file_impl: failed to load model');
+      }
       throw new Error('Failed to load model');
     }
     const model = {};
+    // One token for each letter.
+    const read = [];
     // What the engine takes by itself, and with room kept for fit tokens.
     const fit = onCard ? gpuLayers?.fitContext.contextSize : undefined;
     if (fit && pc.fitLayers === undefined) {
@@ -53,21 +63,70 @@ const engine = (gpu, own = {}) => ({
         }
         return {
           contextSize,
-          getSequence: () => ({ contextSize }),
+          getSequence: () => ({
+            contextSize,
+            evaluate: async function* () {
+              if (pc.cannotCalculate) throw new Error('No result');
+              yield 1;
+            },
+            get nextTokenIndex() {
+              return read.length;
+            },
+            adaptStateToTokens: async (tokens) => {
+              const other = read.findIndex((token, i) => token !== tokens[i]);
+              if (other >= 0) read.length = other;
+            },
+            evaluateWithoutGeneratingNewTokens: async (piece) => {
+              read.push(...piece);
+              if (pc.stopAt <= read.length) globalThis.stop();
+            },
+            read,
+          }),
           dispose: async () => {},
         };
       },
     };
   },
 });
-export const getLlama = async ({ gpu }) => engine(gpu);
+export class LlamaChat {
+  chatWrapper = {
+    generateContextState: ({ chatHistory }) => {
+      const text = chatHistory
+        .map(({ type, text }) => type + ':' + (text ?? ''))
+        .join('\\n');
+      return { contextText: { tokenize: () => [...text] } };
+    },
+  };
+  constructor({ contextSequence }) {
+    this.sequence = contextSequence;
+  }
+  async generateResponse(history, { signal, onResponseChunk }) {
+    if (signal.aborted) return { response: '' };
+    const text = this.sequence.read.join('');
+    onResponseChunk({ text });
+    return { response: text };
+  }
+}
+export const getLlama = async ({ gpu, logger }) => {
+  if (pc.engineError || (pc.appleChip && gpu === false)) {
+    throw new Error('NoBinaryFoundError');
+  }
+  started += 1;
+  return engine(gpu, pc.appleChip && started > 1 ? () => {} : logger);
+};
 `;
 
 /** Runs the model process as Electron does, for calls one after another. */
 const RUN = `
 const { EventEmitter } = require('node:events');
-Object.defineProperty(process, 'platform', { value: 'linux' });
-process.dlopen = (library) => {
+const pc = JSON.parse(process.env.PC);
+const [platform, arch] = pc.appleChip ? ['darwin', 'arm64'] : ['linux', 'x64'];
+Object.defineProperty(process, 'platform', { value: platform });
+Object.defineProperty(process, 'arch', { value: arch });
+process.dlopen = (library, file) => {
+  if (pc.engineError && /llama-addon/.test(file)) {
+    throw new Error(pc.engineError);
+  }
   library.exports.refusedBlock = () => {
     const { refused } = globalThis;
     globalThis.refused = undefined;
@@ -81,9 +140,10 @@ const next = () => {
   const call = calls.shift();
   if (call) port.emit('message', { data: { id: 'q', ...call } });
 };
+globalThis.stop = () => port.emit('message', { data: { id: 's', op: 'cancel' } });
 port.postMessage = (message) => {
-  if (message.type !== 'reply') return;
   process.stdout.write(JSON.stringify(message) + '\\n');
+  if (message.type !== 'reply' || message.id === 's') return;
   setTimeout(next, 5);
 };
 require('./build/src/qortino-llm-worker.js');
@@ -100,7 +160,7 @@ describe("Qortino's model process", () => {
       fs.mkdirSync(path.dirname(target), { recursive: true });
       fs.writeFileSync(target, text);
     };
-    for (const name of ['worker', 'memory', 'protocol']) {
+    for (const name of ['worker', 'engine', 'memory', 'protocol']) {
       const source = path.join(__dirname, `qortino-llm-${name}.ts`);
       write(
         `build/src/qortino-llm-${name}.js`,
@@ -123,8 +183,8 @@ describe("Qortino's model process", () => {
 
   afterAll(() => fs.rmSync(dir, { recursive: true, force: true }));
 
-  /** The replies to these calls; a call that never ends has none. */
-  const run = (pc: object, calls: object[]) => {
+  /** All that comes back for these calls. */
+  const runAll = (pc: object, calls: object[]) => {
     const { stdout, stderr } = spawnSync(process.execPath, ['run.cjs'], {
       cwd: dir,
       encoding: 'utf8',
@@ -134,12 +194,16 @@ describe("Qortino's model process", () => {
         CALLS: JSON.stringify(calls),
       },
     });
-    expect(stderr).toBe('');
+    // What the engine said is passed on to Hub's log; nothing else is there.
+    expect(stderr.replace(/^\[qortino\] error: .*\n/gm, '')).toBe('');
     return stdout
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line));
   };
+  /** The replies to these calls; a call that never ends has none. */
+  const run = (pc: object, calls: object[]) =>
+    runAll(pc, calls).filter(({ type }) => type === 'reply');
   const load = (pc: object, args: object = {}) =>
     run(pc, [{ op: 'load', args: { path: 'm.gguf', ...args } }])[0];
 
@@ -185,7 +249,7 @@ describe("Qortino's model process", () => {
     const args = { gpu: false, nCtx: 4096 };
     expect(load({ processorWindow: 2048 }, args).ok).toBe(true);
     expect(load({ processorWindow: 1024 }, args).error).toBe(
-      '2048 is too large'
+      'qortino_load_failed:no_room'
     );
   });
 
@@ -228,7 +292,103 @@ describe("Qortino's model process", () => {
     expect(load({ ...pc, refuses: [300, 200] }).error).toBe(
       'qortino_load_failed:memory:300:200'
     );
+    // Where the engine only writes that into its log.
+    const says = 'ggml_backend_cpu_buffer: failed to allocate buffer';
+    expect(load({ ...pc, says }).error).toBe('qortino_load_failed:no_room');
     // And not when an earlier model was the one that did not fit.
-    expect(load(pc).error).toBe('Failed to load model');
+    expect(load(pc).error).toBe('qortino_load_failed:unexplained');
+  });
+
+  it('takes trouble with reading a file for what it is', () => {
+    expect(load({ fileError: { code: 'ENOENT' } }).error).toBe(
+      'qortino_load_failed:no_file'
+    );
+    const message = "EACCES: permission denied, open 'x.gguf'";
+    expect(load({ fileError: { code: 'EACCES', message } }).error).toBe(
+      message
+    );
+    const cut = 'Invalid GGUF magic. Expected "GGUF" but got "".';
+    expect(load({ fileError: { message: cut } }).error).toBe(
+      `qortino_load_failed:bad_file:${cut}`
+    );
+  });
+
+  it('says what is wrong with a file it does not know', () => {
+    const reason = "unknown model architecture: 'new'";
+    const says = `llama_model_load: error loading model: ${reason}`;
+    for (const driver of [true, false]) {
+      const pc = { cardFails: true, processorFails: true, driver, says };
+      expect(load(pc).error).toBe(`qortino_load_failed:bad_file:${reason}`);
+      // The second start of the same engine, for the processor, is silent.
+      expect(load({ ...pc, appleChip: true }).error).toBe(
+        `qortino_load_failed:bad_file:${reason}`
+      );
+    }
+  });
+
+  it.each([
+    [
+      'an old Linux',
+      "libc.so.6: version `GLIBC_2.32' not found (required by x.node)",
+      'old_linux',
+    ],
+    [
+      'an old C++ library',
+      'libstdc++.so.6: Version »GLIBCXX_3.4.29« nicht gefunden',
+      'old_linux',
+    ],
+    [
+      'a missing library, without the name of the user',
+      `${os.homedir()}/hub/libggml.so: cannot open shared object file\nmore`,
+      'no_engine:~/hub/libggml.so: cannot open shared object file',
+    ],
+  ])('says why the engine does not start: %s', (_, engineError, reason) => {
+    expect(load({ engineError }).error).toBe(`qortino_load_failed:${reason}`);
+    // And again: a failed start is not kept as a started one.
+    const args = { path: 'm.gguf' };
+    const replies = run({ engineError }, [
+      { op: 'load', args },
+      { op: 'load', args },
+    ]);
+    expect(replies[1]).toEqual(replies[0]);
+  });
+
+  it('runs on the processor of an Apple chip with the only engine there', () => {
+    const appleChip = { appleChip: true };
+    expect(load(appleChip, { gpu: false })).toMatchObject({
+      ok: true,
+      result: { gpu: false, gpuLayers: 0 },
+    });
+    expect(load(appleChip).result).toMatchObject({ gpuLayers: 37 });
+    // Also when the graphics card would not take the model.
+    expect(load({ ...appleChip, cardWindow: 0 }).result).toMatchObject({
+      gpu: false,
+      offCard: 'no_room',
+    });
+  });
+
+  describe('trying out a computer', () => {
+    const check = (pc: object, args: object = {}) =>
+      run(pc, [{ op: 'check', args: { path: 'tiny.gguf', ...args } }])[0];
+
+    it('calculates, and tells what it did that on', () => {
+      expect(check({}).result).toEqual({
+        gpu: 'vulkan',
+        gpuLayers: 37,
+        totalLayers: 37,
+        cards: ['A card'],
+        cardMemory: { total: 8e9, free: 4e9 },
+        engine: 'v1',
+        ms: expect.any(Number),
+      });
+      expect(check({}, { gpu: false }).result.gpu).toBe(false);
+    });
+
+    it('fails when the model opens but nothing comes out', () => {
+      expect(check({ cannotCalculate: true })).toMatchObject({
+        ok: false,
+        error: 'No result',
+      });
+    });
   });
 });

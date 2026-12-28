@@ -11,12 +11,17 @@ import {
 import { alpha } from '@mui/material/styles';
 import DeleteSweepRoundedIcon from '@mui/icons-material/DeleteSweepRounded';
 import DeleteForeverRoundedIcon from '@mui/icons-material/DeleteForeverRounded';
+import MonitorHeartRoundedIcon from '@mui/icons-material/MonitorHeartRounded';
 import { useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
   formatBytes,
   qortinoLayoutForPath,
 } from '../../../qortinoAgent/manifest';
+import {
+  checkQortinoComputer,
+  useQortinoComputerCheck,
+} from '../../../qortinoAgent/computerCheck';
 import { useQortinoModelDevice } from '../../../qortinoAgent/modelSession';
 import {
   QORTINO_ANSWER_LENGTHS,
@@ -26,6 +31,7 @@ import {
   useQortinoSettings,
 } from '../../../qortinoAgent/settings';
 import type { QortinoInstallState } from '../../../qortinoAgent/store';
+import { QortinoComputerCheck } from './QortinoComputerCheck';
 
 const ACCENT = '#7EB6FF';
 
@@ -282,6 +288,8 @@ export function QortinoSettingsSection({
   const { t } = useTranslation(['core']);
   const settings = useQortinoSettings();
   const device = useQortinoModelDevice();
+  const { checking } = useQortinoComputerCheck();
+  const [asked, setAsked] = useState(false);
   const [confirming, setConfirming] = useState<'chats' | 'remove' | null>(null);
   const [removing, setRemoving] = useState(false);
   const [removeError, setRemoveError] = useState('');
@@ -361,6 +369,20 @@ export function QortinoSettingsSection({
             {device ? t(`core:qortino_agent.settings.gpu.on_${device}`) : null}
           </Typography>
         </Box>
+        <Button
+          disabled={checking}
+          onClick={() => {
+            setAsked(true);
+            void checkQortinoComputer(true);
+          }}
+          size="small"
+          startIcon={<MonitorHeartRoundedIcon />}
+          sx={{ justifyContent: 'flex-start', textTransform: 'none' }}
+          variant="outlined"
+        >
+          {t('core:qortino_agent.check.button')}
+        </Button>
+        {asked && <QortinoComputerCheck showPassed />}
       </QortinoSettingsGroup>
       <QortinoSettingsGroup title={t('core:qortino_agent.settings.data')}>
         {confirming === 'chats' ? (
