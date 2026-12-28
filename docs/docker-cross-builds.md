@@ -55,6 +55,11 @@ directly in this directory. Keep the extracted files out of Git.
 When the FFmpeg recipe changes, obtain a new artifact from the same revision.
 The manual desktop workflow builds its own matching release.
 
+The image also takes three files out of Microsoft's Visual C++ Redistributable
+(checksum-verified), which `afterPack.js` puts beside Qortino's engine: Windows
+does not have them by itself, and the engine does not start without them. The
+build stops when they, or any other library the engine needs, are missing.
+
 Fresh builds run with Docker's init wrapper, disable unused Mono/Gecko installer
 dialogs, and use a UTF-8 locale. These settings avoid headless startup stalls and
 allow Windows Python to extract Unicode filenames from the Reticulum archive.

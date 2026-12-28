@@ -43,9 +43,11 @@ records the resolved Reticulum source metadata; moving upstream references mean
 these builds are not guaranteed to be bit-for-bit reproducible.
 
 On Windows, install Visual Studio 2022 Build Tools with **Desktop development
-with C++**, its x64 compiler and Windows SDK. Install Python from python.org
-with the launcher or put it on PATH. On macOS, install Xcode Command Line Tools
-(`xcode-select --install`); notarization additionally needs Apple's `notarytool`.
+with C++**, its x64 compiler and Windows SDK. The build also takes the three
+Visual C++ runtime files that Qortino's engine needs from it (or from the folder
+in `QORTAL_MSVC_RUNTIME_DIR`), and stops without them. Install Python from
+python.org with the launcher or put it on PATH. On macOS, install Xcode Command
+Line Tools (`xcode-select --install`); notarization additionally needs Apple's `notarytool`.
 Use an ordinary writable source checkout and run builds as your own user.
 
 From the repository root, check the branch and tools:
