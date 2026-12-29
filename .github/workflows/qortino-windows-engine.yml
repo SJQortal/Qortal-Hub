@@ -81,7 +81,8 @@ jobs:
         with:
           path: electron/resources/qortino-engine
           key: engine-${{ matrix.engine }}-${{ hashFiles('electron/scripts/build-qortino-engine.mjs', 'electron/scripts/qortino-engine-release.mjs', 'electron/package-lock.json') }}
-      - uses: actions/cache@v4
+      - id: tools
+        uses: actions/cache/restore@v4
         if: matrix.engine == 'win-x64-vulkan' && steps.built.outputs.cache-hit != 'true'
         with:
           path: ~/engine/tools
@@ -90,6 +91,14 @@ jobs:
         run: node electron/scripts/build-qortino-engine.mjs --engine "$ENGINE" --if-needed --work "$HOME/engine"
         env:
           ENGINE: ${{ matrix.engine }}
+      - id: shaderc
+        if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.tools.outputs.cache-hit != 'true' }}
+        run: if ls ~/engine/tools/*/build/glslc/glslc; then echo built=yes >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/save@v4
+        if: ${{ !cancelled() && steps.shaderc.outputs.built == 'yes' }}
+        with:
+          path: ~/engine/tools
+          key: shaderc-2025.2-1
       - if: steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:

@@ -102,7 +102,6 @@ const SETTINGS = {
   GGML_OPENMP: 'OFF',
   LLAMA_BUILD_BORINGSSL: 'OFF',
   LLAMA_CURL: 'OFF',
-  LLAMA_HTTPLIB: 'OFF',
   LLAMA_OPENSSL: 'OFF',
 };
 
@@ -228,6 +227,22 @@ endif()
 `,
     `\
 #elif defined(_WIN32) && (_WIN32_WINNT >= 0x0601)
+`,
+  ],
+  // Names that the headers of mingw-w64 11 (Ubuntu 24.04) lack. Those for a
+  // whole process stand for the same.
+  'llama.cpp/ggml/src/ggml-cpu/ggml-cpu.c': [
+    `\
+        THREAD_POWER_THROTTLING_STATE t;
+        ZeroMemory(&t, sizeof(t));
+        t.Version     = THREAD_POWER_THROTTLING_CURRENT_VERSION;
+        t.ControlMask = THREAD_POWER_THROTTLING_EXECUTION_SPEED;
+`,
+    `\
+        PROCESS_POWER_THROTTLING_STATE t;
+        ZeroMemory(&t, sizeof(t));
+        t.Version     = PROCESS_POWER_THROTTLING_CURRENT_VERSION;
+        t.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
 `,
   ],
 };
@@ -745,9 +760,15 @@ async function main() {
       ],
       { env }
     );
-    run('cmake', ['--build', build, '-j', jobs, '--target', 'llama-addon'], {
-      env,
-    });
+    run(
+      'cmake',
+      [
+        ...['--build', build, '-j', jobs, '--target', 'llama-addon'],
+        // Every error, not only the first.
+        ...['--', '-k', '0'],
+      ],
+      { env }
+    );
     const dir = path.join(made, engine);
     fs.cpSync(bin, dir, { recursive: true });
     fs.writeFileSync(
