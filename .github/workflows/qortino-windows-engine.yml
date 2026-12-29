@@ -8,6 +8,7 @@ on:
     branches: [test/qortino-windows-engine]
 
 permissions:
+  actions: read
   contents: read
 
 env:
@@ -149,49 +150,9 @@ jobs:
               "$(head -20 "$RUNNER_TEMP/first" | tr -s ' \n' ' ')"
           done | say
 
-  # To compare: GCC for these parts too, without the tables that errors are
-  # passed on with. Then it does align the stack.
-  gcc:
-    name: Build one with GCC alone
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '22'
-      - name: Tools of Ubuntu
-        run: |
-          for try in 1 2 3; do
-            if sudo timeout 240 apt-get update -q &&
-              sudo timeout 240 apt-get install -yq $TOOLS; then exit 0; fi
-          done
-          exit 1
-      - run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
-      - name: Build
-        run: |
-          python3 - <<'PYTHON'
-          file = 'electron/scripts/build-qortino-engine.mjs'
-          text = open(file, encoding='utf8').read()
-          clang = '''shift
-              exec ${clang} --target=x86_64-w64-mingw32 -femulated-tls "$@" ;;'''
-          gcc = 'exec "$@" -fno-exceptions -fno-asynchronous-unwind-tables -fno-unwind-tables ;;'
-          assert text.count(clang) == 1
-          open(file, 'w', encoding='utf8').write(text.replace(clang, gcc))
-          PYTHON
-          node electron/scripts/build-qortino-engine.mjs --engine win-x64 --work "$HOME/engine"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: engine-gcc
-          path: electron/resources/qortino-engine/win-x64
-          retention-days: 5
-
   windows:
     name: On Windows
-    needs: [model, engine, gcc]
-    if: ${{ !cancelled() && needs.model.result == 'success' && needs.engine.result == 'success' }}
+    needs: [model, engine]
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -213,12 +174,15 @@ jobs:
         with:
           name: engines
           path: engine
-      - id: gcc
-        uses: actions/download-artifact@v4
+      # To compare: an engine by GCC alone, without the tables that errors are
+      # passed on with (commit 2de137a57 built it). Then GCC aligns the stack.
+      - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
           name: engine-gcc
           path: engine-gcc
+          run-id: 52517060072
+          github-token: ${{ github.token }}
       - name: Tools, and the released Hub with this branch's code and each engine
         run: |
           npm install --prefix qortino-systems --no-audit --no-fund
