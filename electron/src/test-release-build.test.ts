@@ -14,6 +14,7 @@ import {
 } from '../../build-test-release.mjs';
 
 import { recipeOf } from '../scripts/ffmpeg-release.mjs';
+import { makeEngineFolder } from '../../src/test/qortinoEngineFolder';
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -103,6 +104,7 @@ describe('native desktop test-release workflow', () => {
         })
       );
     }
+    makeEngineFolder(engineDir());
     calls = [];
     config = undefined;
     mode = { platform: 'mac', arch: 'arm64', signing: 'unsigned' };
@@ -111,6 +113,8 @@ describe('native desktop test-release workflow', () => {
     leakUpdater = false;
   });
   afterEach(() => fs.rmSync(scratch, { recursive: true, force: true }));
+  const engineDir = () =>
+    path.join(scratch, 'electron/resources/qortino-engine/win-x64');
 
   function command(cmd: string, args: string[], options: any) {
     calls.push({ cmd, args, options: { ...options, env: { ...options.env } } });
@@ -201,6 +205,18 @@ describe('native desktop test-release workflow', () => {
     );
     await expect(build()).rejects.toThrow('ffmpeg-darwin-arm64');
     expect(calls.some((call) => call.args.includes('ci'))).toBe(false);
+  });
+
+  it('needs a current engine for Qortino, on Windows only', async () => {
+    makeEngineFolder(engineDir(), { recipe: 'older' });
+    await build();
+    calls = [];
+    mode = { platform: 'win', arch: 'x64', signing: 'unsigned' };
+    await expect(build()).rejects.toThrow('qortino-engine-win-x64 artifact');
+    expect(calls.some((call) => call.args.includes('ci'))).toBe(false);
+    makeEngineFolder(engineDir());
+    await build();
+    expect(config.win.asarUnpack).toEqual(['resources/qortino-engine/**/*']);
   });
 
   it('defaults to unsigned and rejects unsupported targets and signing modes', () => {

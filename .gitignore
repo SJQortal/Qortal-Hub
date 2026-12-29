@@ -14,6 +14,7 @@ electron/resources/private-transport/*/qortal-private-transport
 electron/resources/private-transport/*/qortal-private-transport.exe
 # ffmpeg/ffprobe built by electron/scripts/build-ffmpeg.mjs
 electron/resources/ffmpeg/*/
+electron/resources/qortino-engine/*/
 electron/tools/masque-relay/
 dist
 dist.zip

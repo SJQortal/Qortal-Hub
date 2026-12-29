@@ -40,6 +40,7 @@ describe.runIf(onLinuxX64)('electron:make-lin and the bundled ffmpeg', () => {
       'run-electron-package.mjs',
       'ffmpeg-release.mjs',
       'build-ffmpeg.mjs',
+      'qortino-engine-release.mjs',
     ]) {
       copyFileSync(path.join(scripts, name), path.join(copied, name));
     }

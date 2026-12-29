@@ -53,6 +53,7 @@
     "bundle:reticulum-venv": "node ./scripts/bundle-reticulum-runtime.mjs",
     "build:private-transport": "node ./scripts/build-private-transport.mjs",
     "build:ffmpeg": "node ./scripts/build-ffmpeg.mjs",
+    "build:qortino-engine": "node ./scripts/build-qortino-engine.mjs",
     "generate:mesh-network-identity": "python3 -c \"import RNS; RNS.Identity().to_file('resources/mesh-network.identity')\"",
     "build:qapp-preload": "node ./scripts/build-qapp-preload.mjs",
     "build:qortino-memory": "node ./scripts/build-qortino-memory.mjs",

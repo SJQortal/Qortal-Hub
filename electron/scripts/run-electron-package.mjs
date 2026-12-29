@@ -16,6 +16,10 @@
  * other processor of a macOS universal app), the folder has to be copied
  * in first. QORTAL_SKIP_FFMPEG=1 packages without it (and stops while a
  * folder it would carry is still there): Home then shows no Video publisher.
+ *
+ * A Windows package carries Qortino's engine from resources/qortino-engine
+ * (scripts/build-qortino-engine.mjs), which Windows can't build itself: that
+ * folder has to be copied in first too.
  */
 import { spawnSync } from 'child_process';
 import fs from 'fs';
@@ -30,6 +34,7 @@ import {
   makeProgramsRunnable,
   recipeOf,
 } from './ffmpeg-release.mjs';
+import { requireEngine } from './qortino-engine-release.mjs';
 
 const mode = process.argv[2];
 
@@ -268,8 +273,19 @@ function ensureFfmpeg() {
   }
 }
 
-// First, so a package that can't get its ffmpeg stops before the long build.
+/** Qortino's engine, which only a Windows package takes from Hub itself. */
+function ensureQortinoEngine() {
+  if (!ffmpegTargetsFor(mode).includes('win-x64')) return;
+  try {
+    requireEngine();
+  } catch (error) {
+    fail(error.message);
+  }
+}
+
+// First, so a package that can't get one of them stops before the long build.
 ensureFfmpeg();
+ensureQortinoEngine();
 run(npmCmd, ['run', 'build']);
 if (cfg.universal) {
   runWithEnv(npmCmd, ['run', 'build:private-transport'], {

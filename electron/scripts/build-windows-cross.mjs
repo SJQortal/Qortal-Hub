@@ -11,6 +11,7 @@ import {
   releaseMediaFiles,
   validateReleaseMedia,
 } from '../../build-test-release.mjs';
+import { ENGINE_DIRECTORY, requireEngine } from './qortino-engine-release.mjs';
 
 const root = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -66,6 +67,23 @@ export function stageWindowsMedia(source, destination) {
   return recipe;
 }
 
+/** Qortino's engine, and nothing else that lies in the host's folder. */
+export function stageQortinoEngine(source, destination) {
+  const info = requireEngine(source);
+  if (fs.realpathSync(source) !== path.resolve(source))
+    throw new Error("Qortino's engine has to be in a real directory.");
+  for (const name of ['BUILD_INFO.json', ...Object.keys(info.files)]) {
+    const target = path.join(destination, name);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(
+      path.join(source, name),
+      target,
+      fs.constants.COPYFILE_EXCL
+    );
+  }
+  return info;
+}
+
 export async function buildWindowsCross() {
   if (process.platform !== 'linux' || process.arch !== 'x64')
     throw new Error('Windows cross-builder requires Linux x64.');
@@ -101,6 +119,10 @@ export async function buildWindowsCross() {
   const ffmpegRecipe = stageWindowsMedia(
     '/source/electron/resources/ffmpeg/win-x64',
     media
+  );
+  const engine = stageQortinoEngine(
+    '/source/electron/resources/qortino-engine/win-x64',
+    ENGINE_DIRECTORY
   );
   const run = (cmd, args, cwd = root, capture = false, extra = {}) => {
     const result = spawnSync(cmd, args, {
@@ -290,6 +312,17 @@ export async function buildWindowsCross() {
     )
       throw new Error(`Packaged FFmpeg file differs from release: ${name}`);
   }
+  // afterPack.js has already looked at what the packaged engine needs.
+  if (options.signing === 'unsigned') {
+    const packages = 'app.asar.unpacked/node_modules/@node-llama-cpp';
+    for (const [name, expected] of Object.entries(engine.files)) {
+      const [folder, file] = name.split('/');
+      if (!file) continue;
+      const packed = path.join(resources, packages, folder, 'bins', name);
+      if ((await hash(packed)) !== expected)
+        throw new Error(`Packaged engine file differs from its build: ${name}`);
+    }
+  }
   const native = smoke(
     path.join(unpacked, 'Qortal Hub.exe'),
     path.join(resources, 'app.asar/package.json'),
@@ -336,6 +369,7 @@ export async function buildWindowsCross() {
     reticulumCommit,
     nativeSmoke: native,
     ffmpeg: { recipe: ffmpegRecipe, sha256: mediaHashes },
+    qortinoEngine: { recipe: engine.recipe, llamaCpp: engine.llamaCpp },
     artifacts,
   };
   fs.writeFileSync(

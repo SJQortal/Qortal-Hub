@@ -263,7 +263,6 @@ function kinds(args) {
   const parts = fs.readdirSync(engineFolder(both[0].where)).filter(isPart);
   tell(`\n### Each kind of processor, on ${os.cpus()[0].model}\n`);
   table('part', 'numbers apart', 'engine', 'reads', 'writes', 'text');
-  const reference = {};
   for (const part of parts) {
     const results = both.map(({ name, where }) =>
       withOnly(where, part, () => {
@@ -295,14 +294,10 @@ function kinds(args) {
         };
       })
     );
-    reference.numbers ??= results.at(-1).numbers;
-    const apart =
-      `${difference(results[0].numbers, results.at(-1).numbers)}, ` +
-      `theirs from their first ${difference(results.at(-1).numbers, reference.numbers)}`;
-    for (const { name, outcome, speed: got } of results) {
+    for (const { name, numbers, outcome, speed: got } of results) {
       row(
         part,
-        apart,
+        difference(numbers, results.at(-1).numbers),
         name,
         got ? got.read.toFixed(1) : '-',
         got ? got.write.toFixed(1) : '-',

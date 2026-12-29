@@ -40,6 +40,7 @@ import {
   currentEngine,
   engineFiles,
   engineRecipe,
+  filesIn,
   nameSuffix,
   sha256,
 } from './qortino-engine-release.mjs';
@@ -399,7 +400,7 @@ const definitions = (settings) =>
 function shaderCompiler(tools, jobs) {
   const dir = path.join(tools, `shaderc-${SOURCES.shaderc.commit}`);
   const program = path.join(dir, 'build', 'glslc', 'glslc');
-  if (fs.existsSync(program)) return program;
+  if (output(program, ['--version'])) return program;
   for (const name of ['shaderc', 'glslang', 'spirv-tools', 'spirv-headers']) {
     const { url, commit } = SOURCES[name];
     checkOut(
@@ -769,6 +770,8 @@ async function main() {
         `copy electron/resources/qortino-engine/${TARGET} here.`
     );
   }
+  // Now, as this file may be another one by the time the engine is built.
+  const recipe = engineRecipe();
   const compiler = checkTools();
   const jobs = String(args.jobs || Math.max(1, os.cpus().length));
   const work = path.resolve(
@@ -836,17 +839,12 @@ async function main() {
   }
   writeLicences(made, work, source, args.engines);
   const withoutWork = (value) => value.replaceAll(work, '.');
-  const files = fs
-    .readdirSync(made, { recursive: true, withFileTypes: true })
-    .filter((entry) => entry.isFile())
-    .map((entry) => path.join(entry.parentPath, entry.name))
-    .sort();
   fs.writeFileSync(
     path.join(made, 'BUILD_INFO.json'),
     `${JSON.stringify(
       {
         target: TARGET,
-        recipe: engineRecipe(),
+        recipe,
         llamaCpp: source.llamaCpp,
         packages: source.versions,
         sources: args.engines.includes('win-x64-vulkan') ? SOURCES : {},
@@ -862,7 +860,7 @@ async function main() {
           ])
         ),
         files: Object.fromEntries(
-          files.map((file) => [path.relative(made, file), sha256(file)])
+          filesIn(made).map((name) => [name, sha256(path.join(made, name))])
         ),
       },
       null,

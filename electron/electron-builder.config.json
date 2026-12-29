@@ -80,7 +80,8 @@
     "app/**/*",
     "!node_modules/@node-llama-cpp/*cuda*/**",
     "!node_modules/node-llama-cpp/llama/gitRelease.bundle",
-    "!node_modules/node-llama-cpp/templates/**"
+    "!node_modules/node-llama-cpp/templates/**",
+    "!node_modules/@node-llama-cpp/win-*/bins/**"
   ],
   "asarUnpack": [
     "**/*.node",
@@ -110,7 +111,23 @@
   "win": {
     "target": ["nsis", "portable"],
     "icon": "assets/appIcon.ico",
-    "artifactName": "Qortal-Hub-Setup.exe"
+    "artifactName": "Qortal-Hub-Setup.exe",
+    "files": [
+      {
+        "from": "resources/qortino-engine/win-x64/win-x64",
+        "to": "node_modules/@node-llama-cpp/win-x64/bins/win-x64"
+      },
+      {
+        "from": "resources/qortino-engine/win-x64/win-x64-vulkan",
+        "to": "node_modules/@node-llama-cpp/win-x64-vulkan/bins/win-x64-vulkan"
+      },
+      {
+        "from": "resources/qortino-engine/win-x64",
+        "to": "node_modules/@node-llama-cpp/win-x64/licenses",
+        "filter": ["*"]
+      }
+    ],
+    "asarUnpack": ["resources/qortino-engine/**/*"]
   },
   "linux": {
     "target": ["AppImage"],

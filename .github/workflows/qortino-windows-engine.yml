@@ -66,9 +66,9 @@ jobs:
       - name: Tools of Ubuntu
         # A server of Ubuntu's sometimes gives no answer.
         run: |
-          for try in 1 2 3; do
-            if sudo timeout 240 apt-get update -q &&
-              sudo timeout 240 apt-get install -yq $TOOLS; then exit 0; fi
+          for try in 1 2 3 4 5; do
+            if sudo timeout 300 apt-get update -q &&
+              sudo timeout 300 apt-get install -yq $TOOLS; then exit 0; fi
           done
           exit 1
       - name: The source, with the checksums of package-lock.json
@@ -127,11 +127,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: |
-          for try in 1 2 3; do
-            if sudo timeout 240 apt-get update -q &&
-              sudo timeout 240 apt-get install -yq $TOOLS clang-20; then break; fi
+      - name: Tools of Ubuntu
+        run: |
+          for try in 1 2 3 4 5; do
+            if sudo timeout 300 apt-get update -q &&
+              sudo timeout 300 apt-get install -yq $TOOLS clang-20; then exit 0; fi
           done
+          exit 1
+      - run: |
           npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
           mkdir "$RUNNER_TEMP/clang"
           ln -s "$(command -v clang-20)" "$RUNNER_TEMP/clang/clang-18"
@@ -144,6 +147,144 @@ jobs:
           name: engine-newer
           path: electron/resources/qortino-engine/win-x64
           retention-days: 5
+
+  # As windows-media in the workflow for test releases.
+  media:
+    name: ffmpeg and the engine for a whole Hub
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - name: Build the matching Windows FFmpeg release
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake meson ninja-build nasm pkg-config zlib1g-dev mingw-w64 libz-mingw-w64-dev
+          npm --prefix electron run build:ffmpeg -- --target win-x64 --release
+      - name: Build Qortino's matching engine for Windows
+        run: |
+          sudo apt-get install -y clang-18
+          npm ci --prefix electron --ignore-scripts --omit=optional
+          npm --prefix electron run build:qortino-engine -- --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-qortino-engine
+          path: electron/resources/qortino-engine/win-x64/
+          if-no-files-found: error
+          retention-days: 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-media
+          path: electron/resources/ffmpeg/win-x64/
+          if-no-files-found: error
+          retention-days: 1
+
+  # A whole Hub, built as the workflow for test releases does it, installed,
+  # and Qortino in it on a Windows as new. It is not kept.
+  package:
+    name: A whole Hub with it
+    needs: [model, engine, media]
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: electron/native/private-transport/go.mod
+          cache: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-media
+          path: electron/resources/ffmpeg/win-x64/
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-qortino-engine
+          path: electron/resources/qortino-engine/win-x64/
+      - uses: actions/download-artifact@v4
+        with:
+          name: engines
+          path: other-build
+      - name: Are two builds of the engine the same?
+        run: |
+          if diff -rq electron/resources/qortino-engine/win-x64 other-build; then
+            echo '>>> The same files.'
+          else
+            echo '>>> Not the same files.'
+          fi
+          rm -r other-build
+      - name: Build and verify native unsigned test package
+        shell: pwsh
+        run: node build-test-release.mjs --platform win --arch x64 --signing unsigned
+      - name: Install it
+        shell: pwsh
+        run: |
+          $setup = Get-Item electron\dist\test-releases\*\*\*-setup.exe
+          Get-ChildItem $setup.Directory | Format-Table Length, Name
+          Start-Process $setup.FullName -ArgumentList '/S', '/D=C:\hub-new' -Wait
+          $program = Get-ChildItem C:\hub-new, "$env:LOCALAPPDATA\Programs" `
+            -Recurse -Filter 'Qortal Hub.exe' -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+          # Should the installer do nothing here: the folder it was packed from.
+          $folder = if ($program) { $program.DirectoryName } else {
+            Join-Path $setup.DirectoryName 'win-unpacked'
+          }
+          $folder = $folder -replace '\\', '/'
+          ">>> Hub is in $folder"
+          "HUB=$folder" >> $env:GITHUB_ENV
+      - uses: actions/cache/restore@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - name: What is in it
+        run: |
+          npm install --prefix qortino-systems --no-audit --no-fund
+          node qortino-systems/microsoft-files.mjs "$HUB"
+          cd qortino-systems
+          node -e '
+            const { listPackage } = require("@electron/asar");
+            const { statSync } = require("node:fs");
+            const file = `${process.env.HUB}/resources/app.asar`;
+            const names = listPackage(file, { isPack: false });
+            const top = new Set(names.map((name) => name.split(/[\\/]/)[1]));
+            console.log(`>>> app.asar: ${(statSync(file).size / 1e6).toFixed(1)} MB, ` +
+              `${names.length} names in: ${[...top].join(" ")}`);
+          '
+          ls "$HUB"/resources/app.asar.unpacked/node_modules/@node-llama-cpp/*/*
+      - name: Put Microsoft's package away
+        shell: pwsh
+        run: |
+          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = "$env:SystemRoot\System32\$name"
+            takeown /f $file | Out-Null
+            icacls $file /grant '*S-1-5-32-544:F' | Out-Null
+            Rename-Item $file "$name.away" -ErrorAction Stop
+          }
+      - name: Qortino in it, on Windows as new
+        run: |
+          node "$S" run "A whole Hub, installed on a new Windows" \
+            "$HUB/Qortal Hub.exe" "$HUB/resources/app.asar" model \
+            --no-runtime --check "$PWD/electron/node_modules/electron/dist/electron.exe"
+      - name: Put it back
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:SystemRoot\System32\*140*.dll.away" |
+            Rename-Item -NewName { $_.Name -replace '\.away$', '' }
 
   windows:
     name: On Windows
@@ -184,18 +325,14 @@ jobs:
           node "$S" hub hub
           node "$S" branch hub theirs
           node "$S" branch hub ours engine
-          if [ -d engine-newer ]; then node "$S" branch hub newer engine-newer; fi
-          # Ours, but what calculates on the processor is the ready-made one's.
-          cp -r ours mixed
-          bins=app.asar.unpacked/node_modules/@node-llama-cpp/win-x64/bins/win-x64
-          cp theirs/$bins/ggml-cpu-*.dll mixed/$bins/
+          if [ -d engine-newer/win-x64 ]; then node "$S" branch hub newer engine-newer; fi
           echo "PROGRAM=$PWD/hub/Qortal Hub.exe" >> "$GITHUB_ENV"
           ls hub/*.dll hub/*.json "$SYSTEMROOT"/System32/vulkan-1.dll || true
       - name: Files of Microsoft's in the released Hub
         run: node qortino-systems/microsoft-files.mjs hub
       - name: Speed
         if: ${{ !cancelled() }}
-        run: node "$E" speed 4 ours=ours/app.asar $([ -d newer ] && echo newer=newer/app.asar) mixed=mixed/app.asar theirs=theirs/app.asar
+        run: node "$E" speed 4 ours=ours/app.asar $([ -d newer ] && echo newer=newer/app.asar) theirs=theirs/app.asar
       - name: Each kind of processor
         if: ${{ !cancelled() }}
         run: node "$E" kinds ours=ours/app.asar theirs=theirs/app.asar
@@ -256,6 +393,73 @@ jobs:
         run: |
           Get-ChildItem "$env:SystemRoot\System32\*140*.dll.away" |
             Rename-Item -NewName { $_.Name -replace '\.away$', '' }
+
+  # GitHub's computers differ. The newer kinds of processors in users' PCs do
+  # what only some of Intel's can there (AVX-512, VNNI, AMX): what is built for
+  # those is tried on each of these that has one.
+  more:
+    name: On another computer
+    needs: [model, engine, newer]
+    if: ${{ !cancelled() && needs.engine.result == 'success' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        try: [1, 2, 3, 4, 5, 6, 7, 8]
+    runs-on: windows-2022
+    timeout-minutes: 150
+    env:
+      MODEL: model
+    steps:
+      - id: processor
+        run: |
+          name=$(node -p "require('os').cpus()[0].model")
+          echo ">>> $name"
+          if [[ $name == *Intel* ]]; then echo intel=yes >> "$GITHUB_OUTPUT"; fi
+      - if: steps.processor.outputs.intel
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: steps.processor.outputs.intel
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - if: steps.processor.outputs.intel
+        uses: actions/cache/restore@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - if: steps.processor.outputs.intel
+        uses: actions/download-artifact@v4
+        with:
+          name: engines
+          path: engine
+      - if: steps.processor.outputs.intel
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: engine-newer
+          path: engine-newer
+      - name: Tools, and the released Hub with this branch's code and each engine
+        if: steps.processor.outputs.intel
+        run: |
+          npm install --prefix qortino-systems --no-audit --no-fund
+          node "$S" hub hub
+          node "$S" branch hub theirs
+          node "$S" branch hub ours engine
+          if [ -d engine-newer/win-x64 ]; then node "$S" branch hub newer engine-newer; fi
+          echo "PROGRAM=$PWD/hub/Qortal Hub.exe" >> "$GITHUB_ENV"
+          echo "NEWER=$([ -d newer ] && echo newer=newer/app.asar)" >> "$GITHUB_ENV"
+      - name: Each kind of processor
+        if: ${{ !cancelled() && steps.processor.outputs.intel }}
+        run: node "$E" kinds ours=ours/app.asar $NEWER theirs=theirs/app.asar
+      - name: Speed
+        if: ${{ !cancelled() && steps.processor.outputs.intel }}
+        run: node "$E" speed 2 ours=ours/app.asar $NEWER theirs=theirs/app.asar
+      - name: Trouble
+        if: ${{ !cancelled() && steps.processor.outputs.intel }}
+        run: node "$E" trouble ours=ours/app.asar theirs=theirs/app.asar
 
   release:
     name: As the workflow for releases tries it
@@ -326,3 +530,10 @@ jobs:
               process.exit(1);
             }
           ' "$RUNNER_TEMP/vitest.json"
+
+      - name: What packages Hub, on Windows
+        if: ${{ !cancelled() }}
+        run: >-
+          npx vitest run electron/src/qortino-engine.package.test.ts
+          electron/src/qortino-engine-release.test.ts
+          electron/src/verify-qortino-windows.test.ts

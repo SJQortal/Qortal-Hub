@@ -9,8 +9,10 @@ import {
   parseCrossOptions,
   verifyCrossOutput,
 } from '../scripts/run-cross-docker.mjs';
+import { makeEngineFolder } from '../../src/test/qortinoEngineFolder';
 import {
   assertWindowsInstaller,
+  stageQortinoEngine,
   stageWindowsMedia,
   assertWindowsX64,
 } from '../scripts/build-windows-cross.mjs';
@@ -152,6 +154,30 @@ if(args[0]==='run' && !process.env.FIXTURE_NO_RECEIPT) {
     expect(fs.existsSync(path.join(dest, 'unrelated.txt'))).toBe(false);
     expect(fs.readFileSync(path.join(dest, 'NOTICE.txt'), 'utf8')).toBe(
       'NOTICE.txt'
+    );
+  });
+
+  it('stages only a current engine for Qortino, and all of it', () => {
+    const dir = path.join(temp, 'engine');
+    const dest = path.join(temp, 'workspace');
+    makeEngineFolder(dir, { recipe: 'stale' });
+    expect(() => stageQortinoEngine(dir, dest)).toThrow(
+      'qortino-engine-win-x64 artifact'
+    );
+    const files = makeEngineFolder(dir);
+    const link = path.join(temp, 'link');
+    fs.symlinkSync(dir, link, 'junction');
+    expect(() => stageQortinoEngine(link, dest)).toThrow('real directory');
+    expect(fs.existsSync(dest)).toBe(false);
+    expect(stageQortinoEngine(dir, dest).files).toEqual(files);
+    const staged = fs
+      .readdirSync(dest, { recursive: true, withFileTypes: true })
+      .filter((entry) => entry.isFile())
+      .map((entry) =>
+        path.relative(dest, path.join(entry.parentPath, entry.name))
+      );
+    expect(staged.sort()).toEqual(
+      ['BUILD_INFO.json', ...Object.keys(files)].sort()
     );
   });
 

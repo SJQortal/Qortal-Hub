@@ -84,9 +84,19 @@ export function engineRecipe() {
 export const sha256 = (file) =>
   crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 
+/** All that lies in a folder and in those in it, as BUILD_INFO.json names it. */
+export const filesIn = (dir) =>
+  fs
+    .readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => !entry.isDirectory())
+    .map((entry) => path.join(path.relative(dir, entry.parentPath), entry.name))
+    .map((name) => name.replaceAll(path.sep, '/'))
+    .sort();
+
 /**
  * BUILD_INFO.json of a folder with these engines, built from the source of
- * this checkout and each file as it was built. Otherwise null.
+ * this checkout, with each file as it was built and no other: all that is in
+ * the folder goes into the package. Otherwise null.
  */
 export function currentEngine(dir = ENGINE_DIRECTORY, engines = ENGINES) {
   try {
@@ -100,6 +110,9 @@ export function currentEngine(dir = ENGINE_DIRECTORY, engines = ENGINES) {
     );
     const isWhole =
       needed.every((name) => name in info.files) &&
+      filesIn(dir).every(
+        (name) => name === 'BUILD_INFO.json' || name in info.files
+      ) &&
       Object.entries(info.files).every(
         ([name, hash]) => sha256(path.join(dir, name)) === hash
       );

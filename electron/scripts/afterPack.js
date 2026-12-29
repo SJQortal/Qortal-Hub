@@ -3,8 +3,8 @@ const fs = require('fs');
 const path = require('path');
 const { execSync } = require('child_process');
 const { log, warn } = require('./logger');
-const { addMsvcRuntime } = require('./qortino-msvc-runtime.cjs');
 const { verifyQortinoMemory } = require('./verify-qortino-memory.cjs');
+const { verifyQortinoWindows } = require('./verify-qortino-windows.cjs');
 const { verifyWalletPackage } = require('./verify-wallet-package.cjs');
 
 module.exports = async function afterPack(context) {
@@ -14,7 +14,7 @@ module.exports = async function afterPack(context) {
   const resourcesDir = context.packager.getResourcesDir(appOutDir);
   verifyWalletPackage(path.join(resourcesDir, 'app.asar'));
   if (plat.includes('linux')) verifyQortinoMemory(resourcesDir);
-  if (plat === 'win32') addMsvcRuntime(resourcesDir);
+  if (plat === 'win32') verifyQortinoWindows(resourcesDir);
 
   const reticulumDir = path.join(appOutDir, 'resources', 'reticulum');
   const reticulumRuntimeDir = path.join(

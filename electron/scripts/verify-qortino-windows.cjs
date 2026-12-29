@@ -89,4 +89,36 @@ function foreignLibraries(folder) {
     );
 }
 
-module.exports = { foreignLibraries, neededLibraries };
+/**
+ * Stops a Windows package without Qortino's engines, or with one that needs
+ * what a new Windows does not have: he would not start there. node-llama-cpp
+ * finds an engine through the npm package around it, which npm leaves out
+ * without an error when it can't fetch it.
+ */
+function verifyQortinoWindows(resourcesDir) {
+  const packages = path.join(
+    resourcesDir,
+    'app.asar.unpacked/node_modules/@node-llama-cpp'
+  );
+  for (const name of ['win-x64', 'win-x64-vulkan']) {
+    const folder = path.join(packages, name, 'bins', name);
+    for (const file of [
+      path.join(folder, 'llama-addon.node'),
+      path.join(packages, name, 'package.json'),
+      path.join(packages, name, 'dist', 'index.js'),
+    ]) {
+      if (fs.existsSync(file)) continue;
+      throw new Error(`Qortino's engine for Windows is missing: ${file}`);
+    }
+    const foreign = foreignLibraries(folder);
+    if (foreign.length > 0) {
+      throw new Error(
+        "Qortino's engine for Windows needs what Windows does not have, so " +
+          'it is not the one of `npm run build:qortino-engine`: ' +
+          `${foreign.join(', ')} (${folder})`
+      );
+    }
+  }
+}
+
+module.exports = { foreignLibraries, neededLibraries, verifyQortinoWindows };

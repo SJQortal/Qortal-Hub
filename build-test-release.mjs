@@ -6,6 +6,7 @@ import {
   programName,
   makeProgramsRunnable,
 } from './electron/scripts/ffmpeg-release.mjs';
+import { requireEngine } from './electron/scripts/qortino-engine-release.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -364,6 +365,8 @@ export async function buildTestRelease(
   const mediaDir = path.join(electron, 'resources/ffmpeg', mediaTarget);
   validateReleaseMedia(mediaDir, mediaTarget);
   makeProgramsRunnable(mediaDir, mediaTarget);
+  if (!mac)
+    requireEngine(path.join(electron, 'resources/qortino-engine/win-x64'));
   const source = {
     branch: branch || 'detached',
     commit: git(['rev-parse', 'HEAD']),
