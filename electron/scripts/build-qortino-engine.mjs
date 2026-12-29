@@ -2,7 +2,7 @@
 /**
  * Builds Qortino's engine for Windows (llama.cpp with node-llama-cpp's add-on)
  * from the source in the node-llama-cpp package, with free tools: mingw-w64's
- * GCC, on Linux.
+ * GCC, and clang for what calculates on the processor, on Linux.
  *
  * The engine that comes ready-made with node-llama-cpp is built with
  * Microsoft's tools and starts only where three files of Microsoft's C++
@@ -17,10 +17,10 @@
  *     [--if-needed] [--engine win-x64|win-x64-vulkan] [--work <dir>]
  *     [--jobs <n>]
  *
- * Needs Linux with git, CMake 3.24 or newer, Ninja, Python 3, a C++ compiler
- * and the mingw-w64 cross compiler with POSIX threads, for example on Ubuntu
- * 24.04: sudo apt install build-essential git cmake ninja-build python3
- * g++-mingw-w64-x86-64-posix
+ * Needs Linux with git, CMake 3.24 or newer, Ninja, Python 3, a C++ compiler,
+ * clang, and the mingw-w64 cross compiler with POSIX threads, for example on
+ * Ubuntu 24.04: sudo apt install build-essential git cmake ninja-build python3
+ * clang-18 g++-mingw-w64-x86-64-posix
  *
  * --engine makes only one of the two, to try something out; --release, for a
  * package, needs both. --if-needed keeps what this same script made from the
@@ -113,10 +113,6 @@ const COMPILER_FLAGS = [
   '-DWINVER=0x0A00',
   // Windows' own printf does not know all of C99, %zu for one.
   '-D__USE_MINGW_ANSI_STDIO=1',
-  // GCC keeps AVX values on the stack as if it were aligned for them, which on
-  // Windows it is not (GCC bug 54412), and the program ends at the first one.
-  // The assembler can write the instructions that take any address instead.
-  '-Wa,-muse-unaligned-vector-move',
   // Files with more parts than Windows' old format for them can count.
   '-Wa,-mbig-obj',
   // Node's functions are in this library itself, see nodeFunctionsSource.
@@ -131,6 +127,25 @@ const LINKER_FLAGS = [
   '-Wl,--dynamicbase,--high-entropy-va,--nxcompat',
   '-Wl,--no-insert-timestamp',
 ];
+
+/**
+ * CMake calls this with each command for GCC. What calculates on the processor
+ * goes to clang instead, with mingw-w64's headers and GCC's C++ library: it
+ * uses AVX, and GCC can't on Windows. There GCC keeps such values on a stack
+ * that is not aligned for them (GCC bug 54412). The program ends at the first
+ * one, or, with instructions that take any address, reads a question with two
+ * thirds of the speed.
+ */
+export const launcherSource = (clang) => `\
+#!/bin/sh
+for source do :; done
+case $source in
+  */ggml/src/ggml-cpu/*)
+    shift
+    exec ${clang} --target=x86_64-w64-mingw32 -femulated-tls "$@" ;;
+esac
+exec "$@"
+`;
 
 /** The functions the engine calls by name; all others it asks these for. */
 const VULKAN_FUNCTIONS = [
@@ -247,6 +262,16 @@ endif()
         t.ControlMask = PROCESS_POWER_THROTTLING_EXECUTION_SPEED;
 `,
   ],
+  // Windows takes aligned memory back by a function of its own. Without this,
+  // closing a model ends the program on processors with AMX (servers).
+  'llama.cpp/ggml/src/ggml-cpu/amx/amx.cpp': [
+    `\
+    free(buffer->context);
+`,
+    `\
+    ggml_aligned_free(buffer->context, buffer->size);
+`,
+  ],
 };
 
 export function changed(text, name) {
@@ -260,12 +285,8 @@ export function changed(text, name) {
   return text.replace(theirs, () => ours);
 }
 
-/**
- * An AVX instruction that ends the program when its address is not aligned:
- * none may be left (see COMPILER_FLAGS).
- */
-export const needsAlignment = (line) =>
-  /\bvmov(?:ap[sd]|dqa(?:32|64)?)\s.*%[yz]mm/.test(line) && line.includes('(');
+/** An instruction of AVX, which GCC may not write here: see launcherSource. */
+export const usesAvx = (line) => /%[yz]mm\d/.test(line);
 
 function parseArgs(argv) {
   const out = { target: TARGET, engines: ENGINES };
@@ -312,33 +333,31 @@ function findCompiler() {
   return null;
 }
 
-/** The compiler, after a look at whether all that is needed is there. */
+function findClang() {
+  for (const name of ['clang-18', 'clang']) {
+    const said = output(name, ['--version']);
+    if (said) return { name, version: said.split('\n')[0] };
+  }
+  return null;
+}
+
+/** The compilers, after a look at whether all that is needed is there. */
 function checkTools() {
   const missing = ['git', 'cmake', 'ninja', 'python3', 'c++'].filter(
     (command) => output(command, ['--version']) === null
   );
   const compiler = findCompiler();
   if (!compiler) missing.push(`${CROSS}g++ with POSIX threads`);
+  const clang = findClang();
+  if (!clang) missing.push('clang');
   if (missing.length > 0) {
     throw new Error(
       `Missing: ${missing.join(', ')}. On Debian or Ubuntu: sudo apt install ` +
-        'build-essential git cmake ninja-build python3 ' +
+        'build-essential git cmake ninja-build python3 clang-18 ' +
         'g++-mingw-w64-x86-64-posix'
     );
   }
-  const assembled = spawnSync(
-    `${CROSS}as`,
-    ['-muse-unaligned-vector-move', '-o', os.devNull, '-'],
-    { input: 'vmovaps %ymm0, (%rax)\n' }
-  );
-  if (assembled.status !== 0) {
-    throw new Error(
-      `${CROSS}as is too old: it does not know -muse-unaligned-vector-move, ` +
-        'without which the engine crashes on Windows. It came with binutils ' +
-        '2.38 (Ubuntu 22.04, Debian 12).'
-    );
-  }
-  return compiler;
+  return { ...compiler, clang };
 }
 
 /** One commit of a repository, on its own. */
@@ -479,7 +498,7 @@ function unpackSource(work) {
   };
 }
 
-/** Our two pieces of C, and the settings that put them in. */
+/** Our own pieces, and the settings that put them in. */
 function ownSource(work, source, compiler) {
   const headers = path.join(source.dir, 'node_modules', 'node-api-headers');
   const functions = path.join(work, 'node-functions.c');
@@ -494,11 +513,16 @@ function ownSource(work, source, compiler) {
   const stop = path.join(work, 'stop');
   fs.writeFileSync(`${stop}.c`, STOP_SOURCE);
   run(compiler.c, ['-O2', '-c', `${stop}.c`, '-o', `${stop}.o`]);
+  const launcher = path.join(work, 'compile');
+  fs.writeFileSync(launcher, launcherSource(compiler.clang.name));
+  fs.chmodSync(launcher, 0o755);
   const compile = [...COMPILER_FLAGS, `-ffile-prefix-map=${work}=.`].join(' ');
   const link = [...LINKER_FLAGS, `${stop}.o`].join(' ');
   return {
     CMAKE_C_COMPILER: compiler.c,
     CMAKE_CXX_COMPILER: compiler.cxx,
+    CMAKE_C_COMPILER_LAUNCHER: launcher,
+    CMAKE_CXX_COMPILER_LAUNCHER: launcher,
     CMAKE_RC_COMPILER: `${CROSS}windres`,
     CMAKE_C_FLAGS: compile,
     CMAKE_CXX_FLAGS: compile,
@@ -522,7 +546,7 @@ const metadata = (engine, { repo, release }) => ({
   },
 });
 
-async function countAligned(file) {
+async function countAvx(file) {
   const program = spawn(`${CROSS}objdump`, ['-d', '--no-show-raw-insn', file], {
     stdio: ['ignore', 'pipe', 'inherit'],
   });
@@ -534,7 +558,7 @@ async function countAligned(file) {
   let found = 0;
   for await (const line of readline.createInterface(program.stdout)) {
     if (/^\s+[0-9a-f]+:\t/.test(line)) instructions += 1;
-    if (needsAlignment(line)) found += 1;
+    if (usesAvx(line)) found += 1;
   }
   if ((await ended) !== 0 || instructions === 0) {
     throw new Error(`${file} could not be read again`);
@@ -557,12 +581,12 @@ async function checkEngine(dir, engine, release) {
     throw new Error(`Windows does not have all of it: ${foreign.join(', ')}`);
   }
   for (const name of got) {
-    if (!/\.(?:dll|node)$/.test(name)) continue;
-    const aligned = await countAligned(path.join(dir, name));
-    if (aligned > 0) {
+    if (!/\.(?:dll|node)$/.test(name) || name.startsWith('ggml-cpu-')) continue;
+    const avx = await countAvx(path.join(dir, name));
+    if (avx > 0) {
       throw new Error(
-        `${name} has ${aligned} AVX instructions that end the program on ` +
-          'Windows (GCC bug 54412): see COMPILER_FLAGS.'
+        `${name}, which GCC compiled, has ${avx} instructions of AVX, and ` +
+          'those can end the program on Windows: see launcherSource.'
       );
     }
   }
@@ -574,6 +598,7 @@ function machinePackages() {
     'g++-mingw-w64-x86-64-posix',
     'binutils-mingw-w64-x86-64',
     'mingw-w64-x86-64-dev',
+    'clang-18',
   ];
   return Object.fromEntries(
     names.flatMap((name) => {
@@ -803,7 +828,10 @@ async function main() {
         llamaCpp: source.llamaCpp,
         packages: source.versions,
         sources: args.engines.includes('win-x64-vulkan') ? SOURCES : {},
-        compiler: compiler.version,
+        compilers: {
+          gcc: compiler.version,
+          clang: compiler.clang.version,
+        },
         machinePackages: machinePackages(),
         settings: Object.fromEntries(
           Object.entries(settings).map(([name, value]) => [
