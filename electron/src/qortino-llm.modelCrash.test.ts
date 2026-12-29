@@ -80,6 +80,7 @@ import {
 
 const ILLEGAL_INSTRUCTION = 132;
 const KILLED = 9;
+const TERMINATED = 15;
 const settle = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('a model that takes its process down while loading', () => {
@@ -154,6 +155,7 @@ describe('a model that takes its process down while loading', () => {
   });
 
   afterEach(async () => {
+    vi.useRealTimers();
     // The next test starts with no model process.
     latest()?.emit('exit', 0);
     await settle();
@@ -277,10 +279,13 @@ describe('a model that takes its process down while loading', () => {
     expect(loads()).toEqual(['card', 'processor', 'processor']);
   });
 
-  it('is not loaded again when the system ended it for memory', async () => {
+  it.each([
+    ['the system', KILLED],
+    ['a program that watches the memory', TERMINATED],
+  ])('is not loaded again when %s ended it', async (_, code) => {
     const file = modelFile();
     const result = load(file);
-    await crash(KILLED);
+    await crash(code);
     expect(await result).toBe('qortino_load_failed:killed');
     expect(loads()).toEqual(['card']);
 
@@ -331,6 +336,76 @@ describe('a model that takes its process down while loading', () => {
     await first;
   });
 
+  describe('and that hangs in it', () => {
+    /** The model is let go of, and its process does not answer. */
+    const letGo = async () => {
+      vi.useFakeTimers();
+      void call('qortino:unload').catch(() => undefined);
+      await vi.advanceTimersByTimeAsync(60_000);
+      vi.useRealTimers();
+    };
+
+    it('gives its memory back when nobody waits for it any more', async () => {
+      const file = modelFile();
+      const result = load(file);
+      await letGo();
+      expect(await result).toBe('Model is not loaded');
+
+      // In a process of its own, and the card gets another try.
+      const again = load(file);
+      expect(fake.processes).toHaveLength(2);
+      await answer({ gpu: 'vulkan' });
+      expect(await again).toEqual({ gpu: 'vulkan' });
+      expect(loads()).toEqual(['card', 'card']);
+    });
+
+    it('makes way for the load that waits behind it', async () => {
+      const file = modelFile();
+      void load(file);
+      const unloaded = letGo();
+      const next = load(file);
+      await unloaded;
+      expect(fake.processes).toHaveLength(2);
+      await answer({ gpu: 'vulkan' });
+      expect(await next).toEqual({ gpu: 'vulkan' });
+      expect(loads()).toEqual(['card', 'card', 'card']);
+    });
+  });
+
+  it('keeps the process of a model that was let go of in time', async () => {
+    const first = load(modelFile());
+    await answer({ gpu: 'vulkan' });
+    await first;
+    vi.useFakeTimers();
+    const unloaded = call('qortino:unload');
+    const [child] = fake.processes;
+    const { id } = child.posted[child.posted.length - 1];
+    // Qortino was opened again meanwhile, and this load takes long.
+    const next = load(modelFile());
+    child.emit('message', { type: 'reply', id, ok: true });
+    await unloaded;
+    await vi.advanceTimersByTimeAsync(600_000);
+    vi.useRealTimers();
+    expect(fake.processes).toHaveLength(1);
+    await answer({ gpu: 'vulkan' });
+    expect(await next).toEqual({ gpu: 'vulkan' });
+  });
+
+  it('is not cut off in an answer by an unload that waits for it', async () => {
+    const loaded = load(modelFile());
+    await answer({ gpu: 'vulkan' });
+    await loaded;
+    vi.useFakeTimers();
+    const written = call('qortino:complete', {});
+    const [child] = fake.processes;
+    const { id } = child.posted[child.posted.length - 1];
+    void call('qortino:unload').catch(() => undefined);
+    await vi.advanceTimersByTimeAsync(600_000);
+    vi.useRealTimers();
+    child.emit('message', { type: 'reply', id, ok: true, result: 'text' });
+    expect(await written).toBe('text');
+  });
+
   it('is not started again while Hub closes', async () => {
     const result = load(modelFile());
     stopQortinoWorker();
@@ -346,6 +421,17 @@ describe('a model that takes its process down while loading', () => {
     await crash(KILLED);
     expect(await result).toBe('qortino_load_failed:crashed:9');
     expect(loads()).toEqual(['card', 'processor']);
+  });
+
+  it('does not trouble Hub with an error the process ends with', async () => {
+    const result = load(modelFile());
+    // Electron tells it before the process ends; unheard, it throws in Hub.
+    expect(() =>
+      latest().emit('error', 'FatalError', 'v8::Somewhere', '{}')
+    ).not.toThrow();
+    await crash();
+    await answer({ gpu: false });
+    expect(await result).toEqual({ gpu: false, offCard: 'failed' });
   });
 
   it('leaves a crash while answering to the chat', async () => {

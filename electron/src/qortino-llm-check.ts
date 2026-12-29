@@ -54,12 +54,13 @@ export function isRosetta(): boolean {
 }
 
 /**
- * Ended by SIGKILL, on Linux what the system does to get memory back.
- * Electron reports it as 9, not as the 137 a shell shows; a crash is 128 and
- * more (132 for SIGILL).
+ * Ended by SIGKILL, on Linux what the system does to get memory back, or by
+ * SIGTERM, which programs that do it earlier (earlyoom) send first. Electron
+ * reports them as 9 and 15, not as the 137 and 143 a shell shows; a crash is
+ * 128 and more (132 for SIGILL).
  */
 export function wasKilledForMemory(code: number): boolean {
-  return process.platform === 'linux' && code === 9;
+  return process.platform === 'linux' && (code === 9 || code === 15);
 }
 
 /**
@@ -94,6 +95,9 @@ function attempt(modelPath: string, onCard: boolean): Promise<Attempt> {
       () => end({ reason: 'no_answer' }),
       ANSWER_WITHIN_MS
     );
+    // `exit` follows and says why. With nobody listening, Electron throws it
+    // in Hub's own process.
+    child.on('error', () => undefined);
     child.on('exit', (code) => end(endedBecause(code)));
     child.on('message', (message: QortinoWorkerReply) => {
       if (message?.type !== 'reply') return;

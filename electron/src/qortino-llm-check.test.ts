@@ -7,7 +7,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 type Outcome =
   | { result: object }
   | { error: string }
-  | { exit: number }
+  | { exit: number; error?: string }
   /** Says nothing at all. */
   | 'silent';
 
@@ -37,6 +37,8 @@ vi.mock('electron', async () => {
       setImmediate(() => {
         if (outcome === 'silent') return;
         if ('exit' in outcome) {
+          // Of some crashes Electron tells this first.
+          if (outcome.error) this.emit('error', 'FatalError', outcome.error);
           this.emit('exit', outcome.exit);
           return;
         }
@@ -209,6 +211,12 @@ describe('whether Qortino can run on this computer', () => {
       [{ exit: 9 }, { exit: 9 }],
       'killed',
     ],
+    [
+      'is ended by a program that watches the memory',
+      'linux',
+      [{ exit: 15 }, { exit: 15 }],
+      'killed',
+    ],
   ])('cannot when the engine %s', async (_, system, outcomes, reason) => {
     on(system);
     fake.outcomes = [...outcomes];
@@ -218,6 +226,14 @@ describe('whether Qortino can run on this computer', () => {
       failure: `qortino_load_failed:${reason}`,
     });
     expect(fake.outcomes).toEqual([]);
+  });
+
+  it('does not trouble Hub with an error the engine ends with', async () => {
+    on('linux');
+    const crash = { exit: 134, error: 'v8::Somewhere' };
+    fake.outcomes = [crash, crash];
+    const { failure } = await checkComputer();
+    expect(failure).toBe('qortino_load_failed:crashed:134');
   });
 
   it('does not wait forever for an engine that hangs', async () => {
