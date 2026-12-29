@@ -38,7 +38,12 @@ const median = (numbers) =>
   [...numbers].sort((one, other) => one - other)[numbers.length >> 1];
 const megabytes = (bytes) => (bytes / 1e6).toFixed(1);
 
-function runTest(test, archive, settings, { env = {}, minutes = 10 } = {}) {
+function runTest(
+  test,
+  archive,
+  settings,
+  { always = false, env = {}, minutes = 10 } = {}
+) {
   const program = process.env.PROGRAM;
   const result = spawnSync(
     program,
@@ -60,9 +65,9 @@ function runTest(test, archive, settings, { env = {}, minutes = 10 } = {}) {
     .filter((line) => line.startsWith('@@'))
     .map((line) => JSON.parse(line.slice(2)));
   const code = result.signal ?? result.status;
-  if (code !== 0) {
+  if (code !== 0 || always) {
     console.log(test, archive, 'ended with', code, result.error ?? '');
-    console.log((result.stderr ?? '').slice(-2000));
+    console.log((result.stderr ?? '').slice(-6000));
   }
   return {
     code: Math.abs(code) > 255 ? `0x${(code >>> 0).toString(16)}` : code,
@@ -192,11 +197,14 @@ function speed([rounds, ...args]) {
       name,
       read: of('read'),
       write: of('write'),
-      words: of('words'),
       text: got[0]?.text,
     };
   });
   const last = middle.at(-1);
+  // Each writes another text after a while: words are counted in one of them.
+  const perToken =
+    (last.text ?? '').trim().split(/\s+/).length / settings.newTokens;
+  for (const engine of middle) engine.words = engine.write * perToken;
   const compared = (engine, key) =>
     `${engine[key].toFixed(1)} (${((engine[key] / last[key]) * 100).toFixed(0)} %)`;
   tell('\nIn the middle:\n');
@@ -517,6 +525,26 @@ function card(args) {
         gpu: false,
       }).find('numbers')?.numbers;
       const numbers = results.map(({ find }) => find('numbers'));
+      both.forEach(({ name, where }, at) => {
+        if (numbers[at] || !file) return;
+        console.log(`${driver}, ${name}: what its engine says by itself`);
+        withDriver(file, () =>
+          runTest(
+            'start',
+            where,
+            {
+              file: path.join(
+                engineFolder(where, 'win-x64-vulkan'),
+                'llama-addon.node'
+              ),
+            },
+            {
+              env: { ...env, VK_LOADER_DEBUG: 'error,warn,driver' },
+              always: true,
+            }
+          )
+        );
+      });
       both.forEach(({ name }, at) =>
         row(
           driver,

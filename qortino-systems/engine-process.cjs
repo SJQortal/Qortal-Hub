@@ -104,6 +104,23 @@ const TESTS = {
     });
   },
 
+  /** What an engine says while it starts, when node-llama-cpp gives up. */
+  async start() {
+    const engine = require(settings.file);
+    const everything = 6;
+    engine.setLogger((level, line) => console.error(level, line.trimEnd()));
+    engine.setLoggerLogLevel(everything);
+    for (const [name, ...given] of [
+      ['loadBackends', path.dirname(settings.file)],
+      ['getGpuType'],
+      ['init'],
+      ['getGpuDeviceInfo'],
+      ['ensureGpuDeviceIsSupported'],
+    ]) {
+      console.error(name, await engine[name](...given));
+    }
+  },
+
   /** Tokens for each second: reading a prompt, then writing. */
   async speed() {
     const openedAt = performance.now();

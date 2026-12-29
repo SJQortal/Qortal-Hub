@@ -131,10 +131,9 @@ const LINKER_FLAGS = [
 /**
  * CMake calls this with each command for GCC. What calculates on the processor
  * goes to clang instead, with mingw-w64's headers and GCC's C++ library: it
- * uses AVX, and GCC can't on Windows. There GCC keeps such values on a stack
- * that is not aligned for them (GCC bug 54412). The program ends at the first
- * one, or, with instructions that take any address, reads a question with two
- * thirds of the speed.
+ * uses AVX, and GCC keeps such values on a stack that Windows does not align
+ * for them (GCC bug 54412), where the program can end. What clang makes also
+ * reads a question faster, by a third.
  */
 export const launcherSource = (clang) => `\
 #!/bin/sh
@@ -142,10 +141,21 @@ for source do :; done
 case $source in
   */ggml/src/ggml-cpu/*)
     shift
-    exec ${clang} --target=x86_64-w64-mingw32 -femulated-tls "$@" ;;
+    exec ${clang} "$@" ;;
 esac
 exec "$@"
 `;
+
+/**
+ * Where a GCC has its C++ library, from what it says about itself. Clang would
+ * take the first GCC it finds, also one with another kind of threads.
+ */
+export const libraryFolders = (said) =>
+  said
+    .replace(/^[^]*search starts here:$/m, '')
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => /^\/.*\/c\+\+(?:\/|$)/.test(line));
 
 /** The functions the engine calls by name; all others it asks these for. */
 const VULKAN_FUNCTIONS = [
@@ -321,11 +331,13 @@ function output(command, args, stream = 'stdout') {
 /** The cross compiler, or null. Without POSIX threads it has no std::thread. */
 function findCompiler() {
   for (const suffix of ['-posix', '']) {
-    const said = output(`${CROSS}g++${suffix}`, ['-v'], 'stderr');
+    const cxx = `${CROSS}g++${suffix}`;
+    const said = output(cxx, ['-v', '-E', '-x', 'c++', os.devNull], 'stderr');
     if (said && /^Thread model: posix$/m.test(said)) {
       return {
         c: `${CROSS}gcc${suffix}`,
-        cxx: `${CROSS}g++${suffix}`,
+        cxx,
+        library: libraryFolders(said),
         version: /^gcc version (.*)$/m.exec(said)?.[1] ?? 'unknown',
       };
     }
@@ -333,10 +345,20 @@ function findCompiler() {
   return null;
 }
 
-function findClang() {
+/** Clang for Windows with the C++ library of that compiler, or null. */
+function findClang(library) {
   for (const name of ['clang-18', 'clang']) {
     const said = output(name, ['--version']);
-    if (said) return { name, version: said.split('\n')[0] };
+    if (!said) continue;
+    return {
+      command: [
+        ...[name, '--target=x86_64-w64-mingw32', '-femulated-tls'],
+        ...library.flatMap((folder) => ['-stdlib++-isystem', folder]),
+        // C has no use for that library.
+        '-Wno-unused-command-line-argument',
+      ].join(' '),
+      version: said.split('\n')[0],
+    };
   }
   return null;
 }
@@ -348,7 +370,7 @@ function checkTools() {
   );
   const compiler = findCompiler();
   if (!compiler) missing.push(`${CROSS}g++ with POSIX threads`);
-  const clang = findClang();
+  const clang = findClang(compiler?.library ?? []);
   if (!clang) missing.push('clang');
   if (missing.length > 0) {
     throw new Error(
@@ -514,7 +536,7 @@ function ownSource(work, source, compiler) {
   fs.writeFileSync(`${stop}.c`, STOP_SOURCE);
   run(compiler.c, ['-O2', '-c', `${stop}.c`, '-o', `${stop}.o`]);
   const launcher = path.join(work, 'compile');
-  fs.writeFileSync(launcher, launcherSource(compiler.clang.name));
+  fs.writeFileSync(launcher, launcherSource(compiler.clang.command));
   fs.chmodSync(launcher, 0o755);
   const compile = [...COMPILER_FLAGS, `-ffile-prefix-map=${work}=.`].join(' ');
   const link = [...LINKER_FLAGS, `${stop}.o`].join(' ');

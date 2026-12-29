@@ -7,7 +7,7 @@ const path = require('node:path');
  */
 const WINDOWS_LIBRARIES =
   /^(?:advapi32|kernel32|msvcrt|ws2_32|api-ms-win-crt-[a-z]+-l1-1-0)\.dll$/;
-/** Hub's program brings this one, and so does a graphics card's driver. */
+/** A graphics card's driver brings this one. */
 const VULKAN_LIBRARY = 'vulkan-1.dll';
 
 const X64 = 0x8664;

@@ -8,7 +8,6 @@ on:
     branches: [test/qortino-windows-engine]
 
 permissions:
-  actions: read
   contents: read
 
 env:
@@ -115,44 +114,41 @@ jobs:
             node "$E" needs "ours, $engine=$OUT/$engine" "theirs, $engine=theirs/$engine/package/bins/$engine"
           done
           cat "$OUT/NOTICE.txt" "$OUT/BUILD_INFO.json"; ls -la "$OUT"
-      - name: What the choices do
-        run: |
-          say() { sed 's/^/>>> /'; }
-          x86_64-w64-mingw32-objdump -p "$OUT/win-x64-vulkan/ggml-vulkan.dll" |
-            sed -n '/DllCharacteristics/,/^$/p' | head -4 | say
-          # AVX keeps values on the stack, which Windows aligns for half of one.
-          # GCC leaves it so (bug 54412); clang aligns it anew, with an "and".
-          cat > "$RUNNER_TEMP/avx.c" <<'C'
-          #include <immintrin.h>
-          void other(void);
-          __m256i keep(__m256i value) { other(); return value; }
-          C
-          for compiler in 'x86_64-w64-mingw32-gcc-posix' 'clang-18 --target=x86_64-w64-mingw32'; do
-            echo "$compiler:"
-            $compiler -O2 -mavx2 -S -o - "$RUNNER_TEMP/avx.c" |
-              grep -E 'vmov|and.*%rsp' || true
-          done | say
-          for file in "$OUT"/win-x64/*.dll "$OUT"/win-x64/*.node; do
-            x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$file" > "$RUNNER_TEMP/code"
-            echo "$(basename "$file"): $(grep -cE '%[yz]mm' "$RUNNER_TEMP/code") with AVX," \
-              "$(grep -cE 'and +\$0xf+[ec]0,%rsp' "$RUNNER_TEMP/code") times the stack aligned"
-          done | say
-          # The parts for newer processors are opened on every computer to ask
-          # whether they fit: nothing of them may run before that.
-          [ -d ~/engine/build ] || exit 0
-          cd ~/engine/build
-          for part in ggml-cpu- llama-common; do
-            find . -path "*$part*.dir*" -name '*.obj' > "$RUNNER_TEMP/objects"
-            xargs -a "$RUNNER_TEMP/objects" x86_64-w64-mingw32-nm -A |
-              grep '_GLOBAL__sub_I' | sed -E 's#.*/([^/]+)\.obj:.*#\1#' | sort |
-              uniq -c > "$RUNNER_TEMP/first" || true
-            echo "$part: $(wc -l < "$RUNNER_TEMP/objects") objects, run when opened:" \
-              "$(head -20 "$RUNNER_TEMP/first" | tr -s ' \n' ' ')"
-          done | say
+
+  # To compare: what calculates on the processor by a newer clang.
+  newer:
+    name: Build it with a newer clang
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          for try in 1 2 3; do
+            if sudo timeout 240 apt-get update -q &&
+              sudo timeout 240 apt-get install -yq $TOOLS clang-20; then break; fi
+          done
+          npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
+          mkdir "$RUNNER_TEMP/clang"
+          ln -s "$(command -v clang-20)" "$RUNNER_TEMP/clang/clang-18"
+          PATH="$RUNNER_TEMP/clang:$PATH" node electron/scripts/build-qortino-engine.mjs \
+            --engine win-x64 --work "$HOME/engine"
+          grep '"clang"' electron/resources/qortino-engine/win-x64/BUILD_INFO.json |
+            sed 's/^/>>> /'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-newer
+          path: electron/resources/qortino-engine/win-x64
+          retention-days: 5
 
   windows:
     name: On Windows
-    needs: [model, engine]
+    needs: [model, engine, newer]
+    if: ${{ !cancelled() && needs.engine.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -174,15 +170,11 @@ jobs:
         with:
           name: engines
           path: engine
-      # To compare: an engine by GCC alone, without the tables that errors are
-      # passed on with (commit 2de137a57 built it). Then GCC aligns the stack.
       - uses: actions/download-artifact@v4
         continue-on-error: true
         with:
-          name: engine-gcc
-          path: engine-gcc
-          run-id: 52517060072
-          github-token: ${{ github.token }}
+          name: engine-newer
+          path: engine-newer
       - name: Tools, and the released Hub with this branch's code and each engine
         run: |
           npm install --prefix qortino-systems --no-audit --no-fund
@@ -192,14 +184,18 @@ jobs:
           node "$S" hub hub
           node "$S" branch hub theirs
           node "$S" branch hub ours engine
-          if [ -d engine-gcc ]; then node "$S" branch hub gcc engine-gcc; fi
+          if [ -d engine-newer ]; then node "$S" branch hub newer engine-newer; fi
+          # Ours, but what calculates on the processor is the ready-made one's.
+          cp -r ours mixed
+          bins=app.asar.unpacked/node_modules/@node-llama-cpp/win-x64/bins/win-x64
+          cp theirs/$bins/ggml-cpu-*.dll mixed/$bins/
           echo "PROGRAM=$PWD/hub/Qortal Hub.exe" >> "$GITHUB_ENV"
           ls hub/*.dll hub/*.json "$SYSTEMROOT"/System32/vulkan-1.dll || true
       - name: Files of Microsoft's in the released Hub
         run: node qortino-systems/microsoft-files.mjs hub
       - name: Speed
         if: ${{ !cancelled() }}
-        run: node "$E" speed 4 ours=ours/app.asar $([ -d gcc ] && echo gcc=gcc/app.asar) theirs=theirs/app.asar
+        run: node "$E" speed 4 ours=ours/app.asar $([ -d newer ] && echo newer=newer/app.asar) mixed=mixed/app.asar theirs=theirs/app.asar
       - name: Each kind of processor
         if: ${{ !cancelled() }}
         run: node "$E" kinds ours=ours/app.asar theirs=theirs/app.asar
@@ -227,11 +223,15 @@ jobs:
             }
           }
           JSON
+      # A graphics card's driver puts vulkan-1.dll into Windows. Node looks for
+      # it there and beside the engine, but not beside Hub's program.
       - name: The engine for graphics cards
         if: ${{ !cancelled() }}
         run: |
+          cp hub/vulkan-1.dll "$SYSTEMROOT/System32/"
           export DRIVERS="$(cygpath -w "$PWD/hub/vk_swiftshader_icd.json");$(cygpath -w "$PWD/mesa.json")"
           node "$E" card ours=ours/app.asar theirs=theirs/app.asar
+          rm "$SYSTEMROOT/System32/vulkan-1.dll"
 
       # Most computers have Microsoft's package from some other program; a new
       # Windows does not. The runner has it, so it is put away for a while.
@@ -256,3 +256,73 @@ jobs:
         run: |
           Get-ChildItem "$env:SystemRoot\System32\*140*.dll.away" |
             Rename-Item -NewName { $_.Name -replace '\.away$', '' }
+
+  release:
+    name: As the workflow for releases tries it
+    needs: engine
+    runs-on: windows-2025
+    timeout-minutes: 40
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Get the engines
+        uses: actions/download-artifact@v8
+        with:
+          name: engines
+          path: electron/resources/qortino-engine/win-x64
+
+      - name: Install the test tools
+        run: |
+          npm ci --ignore-scripts
+          npm ci --prefix electron --ignore-scripts
+          npm exec --prefix electron --no -- install-electron
+
+      - name: Put them where node-llama-cpp has its own
+        working-directory: electron
+        run: |
+          for engine in win-x64 win-x64-vulkan; do
+            bins="node_modules/@node-llama-cpp/$engine/bins"
+            rm -r "$bins"
+            mkdir "$bins"
+            cp -r "resources/qortino-engine/win-x64/$engine" "$bins/"
+          done
+
+      # Vulkan takes no driver from the environment in a program with an
+      # administrator's rights, as all have here.
+      - name: Put Electron's graphics card where Vulkan looks for one
+        shell: pwsh
+        run: |
+          $key = 'HKLM:\SOFTWARE\Khronos\Vulkan\Drivers'
+          $driver = Resolve-Path electron\node_modules\electron\dist\vk_swiftshader_icd.json
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name $driver -PropertyType DWord -Value 0
+
+      - name: Run the integration test
+        env:
+          QORTINO_ENGINE_TEST: '1'
+        run: >-
+          npx vitest run electron/src/qortino-engine.integration.test.ts
+          --reporter=default --reporter=json
+          --outputFile.json="$RUNNER_TEMP/vitest.json"
+
+      - name: Check none of its tests was skipped
+        run: |
+          node -e '
+            const { numTotalTests: all, numPassedTests: passed } = require(
+              process.argv[1]
+            );
+            if (!all || passed !== all) {
+              console.error(`::error::${passed} of ${all} tests passed`);
+              process.exit(1);
+            }
+          ' "$RUNNER_TEMP/vitest.json"

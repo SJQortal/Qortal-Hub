@@ -117,7 +117,7 @@ export function requireEngine(dir = ENGINE_DIRECTORY) {
     [
       `No current engine for Qortino in ${dir}, and Windows can't build it.`,
       'Unzip the qortino-engine-win-x64 artifact of the "Qortino engine for releases" workflow (GitHub Actions), run on this commit, into it (delete what\'s there first).',
-      'Or build it on Linux (needs the mingw-w64 cross compilers): npm run build:qortino-engine -- --release',
+      'Or build it on Linux (needs clang and the mingw-w64 cross compiler): npm run build:qortino-engine -- --release',
       'and copy electron/resources/qortino-engine/win-x64 here.',
     ].join('\n')
   );
