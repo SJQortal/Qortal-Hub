@@ -72,6 +72,7 @@ import {
 
 const ILLEGAL_INSTRUCTION = 132;
 const KILLED = 9;
+const TERMINATED = 15;
 const settle = (ms = 10) => new Promise((resolve) => setTimeout(resolve, ms));
 
 describe('a model that takes its process down while loading', () => {
@@ -233,10 +234,13 @@ describe('a model that takes its process down while loading', () => {
     expect(loads()).toEqual(['card', 'processor', 'processor']);
   });
 
-  it('is not loaded again when the system ended it for memory', async () => {
+  it.each([
+    ['the system', KILLED],
+    ['a program that watches the memory', TERMINATED],
+  ])('is not loaded again when %s ended it', async (_, code) => {
     const file = modelFile();
     const result = load(file);
-    await crash(KILLED);
+    await crash(code);
     expect(await result).toBe('qortino_load_failed:killed');
     expect(loads()).toEqual(['card']);
 

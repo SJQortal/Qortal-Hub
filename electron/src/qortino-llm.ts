@@ -203,12 +203,13 @@ let loadTurn = 0;
 const MAX_LOAD_TRIES = 3;
 
 /**
- * Ended by SIGKILL, on Linux what the system does to get memory back.
- * Electron reports it as 9, not as the 137 a shell shows; a crash is 128 and
- * more (132 for SIGILL).
+ * Ended by SIGKILL, on Linux what the system does to get memory back, or by
+ * SIGTERM, which programs that do it earlier (earlyoom) send first. Electron
+ * reports them as 9 and 15, not as the 137 and 143 a shell shows; a crash is
+ * 128 and more (132 for SIGILL).
  */
 function wasKilledForMemory(code: number): boolean {
-  return process.platform === 'linux' && code === 9;
+  return process.platform === 'linux' && (code === 9 || code === 15);
 }
 
 /**
