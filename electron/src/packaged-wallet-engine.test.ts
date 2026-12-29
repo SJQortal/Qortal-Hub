@@ -71,6 +71,22 @@ describe('packaged wallet components', () => {
     expect(() => verifyWalletPackage(output)).not.toThrow();
   });
 
+  it('finds them in a package that is made on Windows', async () => {
+    const { output } = await archive({
+      [engine]: 'engine',
+      [signer]: 'signer',
+    });
+    // As @electron/asar gets them from Node there.
+    const { basename, dirname, normalize, sep } = path.win32;
+    const here = { ...path };
+    Object.assign(path, { basename, dirname, normalize, sep });
+    try {
+      expect(() => verifyWalletPackage(output)).not.toThrow();
+    } finally {
+      Object.assign(path, here);
+    }
+  });
+
   it('runs the check through the packaging hook using the packager resources path', async () => {
     const { resources } = await archive({ [signer]: 'signer' });
     const context = {

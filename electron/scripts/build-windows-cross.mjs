@@ -67,7 +67,7 @@ export function stageWindowsMedia(source, destination) {
   return recipe;
 }
 
-/** Qortino's engine, and nothing else that lies in the host's folder. */
+/** Qortino's engine, as its BUILD_INFO.json lists it. */
 export function stageQortinoEngine(source, destination) {
   const info = requireEngine(source);
   if (fs.realpathSync(source) !== path.resolve(source))

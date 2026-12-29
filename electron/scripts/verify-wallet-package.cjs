@@ -1,3 +1,4 @@
+const path = require('node:path');
 const { extractFile } = require('@electron/asar');
 
 const requiredFiles = [
@@ -10,7 +11,8 @@ function verifyWalletPackage(archive) {
   for (const file of requiredFiles) {
     let contents;
     try {
-      contents = extractFile(archive, file);
+      // On Windows @electron/asar only finds a name with Windows' separators.
+      contents = extractFile(archive, path.normalize(file));
     } catch (error) {
       throw new Error(`Packaged wallet component is missing: ${file}`, {
         cause: error,
