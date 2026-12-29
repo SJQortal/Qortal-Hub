@@ -71,9 +71,14 @@ jobs:
         with:
           node-version: '22'
       - name: Tools of Ubuntu
+        # A server of Ubuntu's sometimes gives no answer.
         run: |
-          sudo apt-get update -q
-          sudo apt-get install -yq build-essential cmake ninja-build python3 g++-mingw-w64-x86-64-posix
+          tools='build-essential cmake ninja-build python3 g++-mingw-w64-x86-64-posix'
+          for try in 1 2 3; do
+            if sudo timeout 240 apt-get update -q &&
+              sudo timeout 240 apt-get install -yq $tools; then exit 0; fi
+          done
+          exit 1
       - name: The source, with the checksums of package-lock.json
         run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
       - id: built
@@ -119,29 +124,37 @@ jobs:
         env:
           ENGINE: ${{ matrix.engine }}
       - name: What the choices do
-        if: steps.built.outputs.cache-hit != 'true' && matrix.engine == 'win-x64'
         run: |
           say() { sed 's/^/>>> /'; }
-          x86_64-w64-mingw32-objdump -p "$OUT/win-x64/llama-common.dll" |
-            sed -n '/DllCharacteristics/,/^$/p' | head -12 | say
+          x86_64-w64-mingw32-objdump -p "$OUT/$ENGINE/llama-common.dll" |
+            sed -n '/DllCharacteristics/,/^$/p' | head -4 | say
+          # GCC keeps the stack on 16 bytes on Windows, and AVX has moves that
+          # crash there. Ubuntu's GCC writes none, the option makes sure, and
+          # the build looks for them in the finished files.
+          zcat /usr/share/doc/gcc-mingw-w64-base/changelog.Debian.gz |
+            grep -i -A2 'vmov' | say || true
+          moves='vmov(ap[sd]|dqa(32|64)?)[[:space:]].*(%[yz]mm.*\(|\(.*%[yz]mm)'
+          for option in '' -muse-unaligned-vector-move; do
+            printf 'vmovaps %%ymm0,(%%rax)\nvmovdqa %%ymm1,32(%%rsp)\nvmovdqa64 (%%rcx),%%zmm2\n' |
+              x86_64-w64-mingw32-as $option -o "$RUNNER_TEMP/moves.o" -
+            echo "Three such moves, ${option:-without the option}: $(
+              x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$RUNNER_TEMP/moves.o" |
+                grep -cE "$moves")"
+          done | say
           # The parts for newer processors are opened on every computer to ask
           # whether they fit: nothing of them may run before that.
+          [ -d ~/engine/build ] || exit 0
           cd ~/engine/build
-          find . -path '*ggml-cpu-*.dir*' -name '*.obj' -print0 |
-            xargs -0 x86_64-w64-mingw32-nm -A 2>/dev/null | grep -c '_GLOBAL__sub_I' |
-            sed 's/$/ things done when a part for a processor is opened/' | say || true
-          # Without the assembler's option there are instructions that crash.
-          ninja -t commands ggml-cpu-haswell | grep -E ' -c .*ggml-cpu/(ops|repack|quants)\.(c|cpp)$|ops\.cpp$' |
-            head -3 | while read -r command; do
-              for option in '' -Wa,-muse-unaligned-vector-move; do
-                out=$(mktemp --suffix=.o)
-                echo "$command" |
-                  sed -E "s/ -Wa,-muse-unaligned-vector-move//; s#( -o )[^ ]+#\1$out $option#; s/ -MD//; s/ -M[TF] [^ ]+//g" | sh
-                echo "$(basename "${command##* }") ${option:-without the option}: $(
-                  x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$out" |
-                    grep -cE 'vmov(ap[sd]|dqa(32|64)?)[[:space:]].*%[yz]mm.*\(|vmov(ap[sd]|dqa(32|64)?)[[:space:]].*\(.*%[yz]mm')"
-              done
-            done | say || true
+          for part in ggml-cpu- llama-common; do
+            find . -path "*$part*.dir*" -name '*.obj' > "$RUNNER_TEMP/objects"
+            xargs -a "$RUNNER_TEMP/objects" x86_64-w64-mingw32-nm -A |
+              grep '_GLOBAL__sub_I' | sed -E 's#.*/([^/]+)\.obj:.*#\1#' | sort |
+              uniq -c > "$RUNNER_TEMP/first" || true
+            echo "$part: $(wc -l < "$RUNNER_TEMP/objects") objects, run when opened:" \
+              "$(head -20 "$RUNNER_TEMP/first" | tr -s ' \n' ' ')"
+          done | say
+        env:
+          ENGINE: ${{ matrix.engine }}
 
   windows:
     name: On Windows
