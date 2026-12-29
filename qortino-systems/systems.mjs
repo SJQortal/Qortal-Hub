@@ -2,7 +2,9 @@
  * Does Qortino run on this system? For the released Hub and for this branch.
  *   node systems.mjs hub <folder>             the released Hub for this system
  *   node systems.mjs model <folder>           Qortino's own model, checked
- *   node systems.mjs branch <hub> <folder>    the released Hub with this branch's code
+ *   node systems.mjs branch <hub> <folder> [<engine>]
+ *       the released Hub with this branch's code, and with our engine from
+ *       that folder in place of the ready-made one
  *   node systems.mjs run <name> <program> <app.asar> <model> [--check <electron>] [--no-runtime]
  *   node systems.mjs weak <program> <app.asar> <folder>   lighter models, five questions
  */
@@ -224,7 +226,7 @@ const firstPart = (folder) =>
   );
 
 /** This branch's model process in the released Hub's archive. */
-async function makeBranch(hub, folder) {
+async function makeBranch(hub, folder, engine) {
   const asar = require('@electron/asar');
   const { resources } = hubPaths(hub);
   const app = path.join(folder, 'app');
@@ -247,16 +249,22 @@ async function makeBranch(hub, folder) {
     );
     if (problem) throw new Error(problem);
   }
+  for (const name of engine ? ['win-x64', 'win-x64-vulkan'] : []) {
+    const theirs = path.join(
+      app,
+      'node_modules/@node-llama-cpp',
+      name,
+      'bins',
+      name
+    );
+    fs.rmSync(theirs, { recursive: true });
+    fs.cpSync(path.join(engine, name), theirs, { recursive: true });
+  }
   const archive = path.join(folder, 'app.asar');
   await asar.createPackageWithOptions(app, archive, {
     unpack: '{*.node,*.dll,*.dylib,*.so,*.so.*,*.metal,*.metallib}',
   });
   fs.rmSync(app, { recursive: true });
-  if (process.platform === 'win32') {
-    require('../electron/scripts/qortino-msvc-runtime.cjs').addMsvcRuntime(
-      path.resolve(folder)
-    );
-  }
 }
 
 const said = (output) =>
@@ -429,7 +437,7 @@ const option = (name) => {
 };
 if (command === 'hub') await getHub(args[0]);
 else if (command === 'model') await getModel(args[0]);
-else if (command === 'branch') await makeBranch(args[0], args[1]);
+else if (command === 'branch') await makeBranch(args[0], args[1], args[2]);
 else if (command === 'run') {
   run(args[0], args[1], args[2], args[3], {
     check: option('--check'),

@@ -1,0 +1,211 @@
+name: Qortino's engine for Windows
+
+# Builds Qortino's engine for Windows from its source with mingw-w64's GCC and
+# runs it on Windows beside the ready-made one. It publishes nothing; the
+# results are in the summary of the run.
+on:
+  push:
+    branches: [test/qortino-windows-engine]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qortino-windows-engine
+  cancel-in-progress: true
+
+env:
+  S: qortino-systems/systems.mjs
+  E: qortino-systems/engine.mjs
+  MODEL_KEY: qortino-model-052f989b
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  model:
+    name: Qortino's model
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - id: cache
+        uses: actions/cache/restore@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          npm install --prefix qortino-systems --ignore-scripts --no-audit --no-fund
+          node "$S" model model
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+
+  engine:
+    name: Build ${{ matrix.engine }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [win-x64, win-x64-vulkan]
+    env:
+      OUT: electron/resources/qortino-engine/win-x64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tools of Ubuntu
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -yq build-essential cmake ninja-build python3 g++-mingw-w64-x86-64-posix
+      - name: The source, with the checksums of package-lock.json
+        run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
+      - id: built
+        uses: actions/cache/restore@v4
+        with:
+          path: electron/resources/qortino-engine
+          key: engine-${{ matrix.engine }}-${{ hashFiles('electron/scripts/build-qortino-engine.mjs', 'electron/scripts/qortino-engine-release.mjs', 'electron/package-lock.json') }}
+      - uses: actions/cache@v4
+        if: matrix.engine == 'win-x64-vulkan' && steps.built.outputs.cache-hit != 'true'
+        with:
+          path: ~/engine/tools
+          key: shaderc-2025.2-1
+      - name: Build
+        run: node electron/scripts/build-qortino-engine.mjs --engine "$ENGINE" --if-needed --work "$HOME/engine"
+        env:
+          ENGINE: ${{ matrix.engine }}
+      - if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: electron/resources/qortino-engine
+          key: ${{ steps.built.outputs.cache-primary-key }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-${{ matrix.engine }}
+          path: ${{ env.OUT }}
+          retention-days: 5
+      - name: What each needs
+        run: |
+          mkdir theirs && cd theirs
+          npm pack --silent "@node-llama-cpp/$ENGINE@$(node -p "require('../electron/node_modules/node-llama-cpp/package.json').version")"
+          tar -xzf ./*.tgz && cd ..
+          node "$E" needs "ours, $ENGINE=$OUT/$ENGINE" "theirs, $ENGINE=theirs/package/bins/$ENGINE"
+          cat "$OUT/NOTICE.txt" "$OUT/BUILD_INFO.json"; ls -la "$OUT"
+        env:
+          ENGINE: ${{ matrix.engine }}
+      - name: What the choices do
+        if: steps.built.outputs.cache-hit != 'true' && matrix.engine == 'win-x64'
+        run: |
+          say() { sed 's/^/>>> /'; }
+          x86_64-w64-mingw32-objdump -p "$OUT/win-x64/llama-common.dll" |
+            sed -n '/DllCharacteristics/,/^$/p' | head -12 | say
+          # The parts for newer processors are opened on every computer to ask
+          # whether they fit: nothing of them may run before that.
+          cd ~/engine/build
+          find . -path '*ggml-cpu-*.dir*' -name '*.obj' -print0 |
+            xargs -0 x86_64-w64-mingw32-nm -A 2>/dev/null | grep -c '_GLOBAL__sub_I' |
+            sed 's/$/ things done when a part for a processor is opened/' | say || true
+          # Without the assembler's option there are instructions that crash.
+          ninja -t commands ggml-cpu-haswell | grep -E ' -c .*ggml-cpu/(ops|repack|quants)\.(c|cpp)$|ops\.cpp$' |
+            head -3 | while read -r command; do
+              for option in '' -Wa,-muse-unaligned-vector-move; do
+                out=$(mktemp --suffix=.o)
+                echo "$command" |
+                  sed -E "s/ -Wa,-muse-unaligned-vector-move//; s#( -o )[^ ]+#\1$out $option#; s/ -MD//; s/ -M[TF] [^ ]+//g" | sh
+                echo "$(basename "${command##* }") ${option:-without the option}: $(
+                  x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$out" |
+                    grep -cE 'vmov(ap[sd]|dqa(32|64)?)[[:space:]].*%[yz]mm.*\(|vmov(ap[sd]|dqa(32|64)?)[[:space:]].*\(.*%[yz]mm')"
+              done
+            done | say || true
+
+  windows:
+    name: On Windows
+    needs: [model, engine]
+    runs-on: windows-2022
+    timeout-minutes: 240
+    env:
+      MODEL: model
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/cache/restore@v4
+        with:
+          path: model
+          key: ${{ env.MODEL_KEY }}
+          enableCrossOsArchive: true
+          fail-on-cache-miss: true
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: engine-*
+          merge-multiple: true
+          path: engine
+      - name: Tools, and the released Hub with this branch's code and each engine
+        run: |
+          npm install --prefix qortino-systems --no-audit --no-fund
+          # Electron downloads itself here and says so first; its path comes last.
+          electron=$(cd qortino-systems && node -p "require('electron')" | tail -n 1)
+          echo "ELECTRON=$electron" >> "$GITHUB_ENV"
+          node "$S" hub hub
+          node "$S" branch hub theirs
+          node "$S" branch hub ours engine
+          echo "PROGRAM=$PWD/hub/Qortal Hub.exe" >> "$GITHUB_ENV"
+          ls hub/*.dll hub/*.json "$SYSTEMROOT"/System32/vulkan-1.dll || true
+      - name: Speed
+        run: node "$E" speed 4 ours=ours/app.asar theirs=theirs/app.asar
+      - name: Each kind of processor
+        if: ${{ !cancelled() }}
+        run: node "$E" kinds ours=ours/app.asar theirs=theirs/app.asar
+      - name: Trouble
+        if: ${{ !cancelled() }}
+        run: |
+          node "$E" end ours=ours/app.asar theirs=theirs/app.asar
+          node "$E" trouble ours=ours/app.asar theirs=theirs/app.asar
+      - name: The engine for graphics cards
+        if: ${{ !cancelled() }}
+        run: |
+          DRIVER=$(cygpath -w "$PWD/hub/vk_swiftshader_icd.json") \
+            node "$E" card ours=ours/app.asar theirs=theirs/app.asar
+
+      # Most computers have Microsoft's package from some other program; a new
+      # Windows does not. The runner has it, so it is put away for a while.
+      - name: Put Microsoft's package away
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        run: |
+          foreach ($name in 'msvcp140.dll', 'vcruntime140.dll', 'vcruntime140_1.dll') {
+            $file = "$env:SystemRoot\System32\$name"
+            takeown /f $file | Out-Null
+            icacls $file /grant '*S-1-5-32-544:F' | Out-Null
+            Rename-Item $file "$name.away" -ErrorAction Stop
+          }
+      - name: Windows as new
+        if: ${{ !cancelled() }}
+        run: |
+          node "$S" run "New Windows, our engine" "$PROGRAM" ours/app.asar model --no-runtime --check "$ELECTRON"
+          node "$S" run "New Windows, the ready-made engine" "$PROGRAM" theirs/app.asar model --no-runtime
+      - name: Put it back
+        if: ${{ always() }}
+        shell: pwsh
+        run: |
+          Get-ChildItem "$env:SystemRoot\System32\*140*.dll.away" |
+            Rename-Item -NewName { $_.Name -replace '\.away$', '' }
