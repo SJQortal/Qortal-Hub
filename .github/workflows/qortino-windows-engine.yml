@@ -1,8 +1,8 @@
 name: Qortino's engine for Windows
 
-# Builds Qortino's engine for Windows from its source with mingw-w64's GCC and
-# runs it on Windows beside the ready-made one. It publishes nothing; the
-# results are in the summary of the run.
+# Builds Qortino's engine for Windows from its source with free tools and runs
+# it on Windows beside the ready-made one. It publishes nothing; the results
+# are in the summary of the run.
 on:
   push:
     branches: [test/qortino-windows-engine]
@@ -14,6 +14,7 @@ env:
   S: qortino-systems/systems.mjs
   E: qortino-systems/engine.mjs
   MODEL_KEY: qortino-model-052f989b
+  TOOLS: build-essential cmake ninja-build python3 clang-18 g++-mingw-w64-x86-64-posix
 
 defaults:
   run:
@@ -65,10 +66,9 @@ jobs:
       - name: Tools of Ubuntu
         # A server of Ubuntu's sometimes gives no answer.
         run: |
-          tools='build-essential cmake ninja-build python3 g++-mingw-w64-x86-64-posix'
           for try in 1 2 3; do
             if sudo timeout 240 apt-get update -q &&
-              sudo timeout 240 apt-get install -yq $tools; then exit 0; fi
+              sudo timeout 240 apt-get install -yq $TOOLS; then exit 0; fi
           done
           exit 1
       - name: The source, with the checksums of package-lock.json
@@ -119,18 +119,22 @@ jobs:
           say() { sed 's/^/>>> /'; }
           x86_64-w64-mingw32-objdump -p "$OUT/win-x64-vulkan/ggml-vulkan.dll" |
             sed -n '/DllCharacteristics/,/^$/p' | head -4 | say
-          # GCC keeps the stack on 16 bytes on Windows, and AVX has moves that
-          # crash there. Ubuntu's GCC writes none, the option makes sure, and
-          # the build looks for them in the finished files.
-          zcat /usr/share/doc/gcc-mingw-w64-base/changelog.Debian.gz |
-            grep -i -A2 'vmov' | say || true
-          moves='vmov(ap[sd]|dqa(32|64)?)[[:space:]].*(%[yz]mm.*\(|\(.*%[yz]mm)'
-          for option in '' -muse-unaligned-vector-move; do
-            printf 'vmovaps %%ymm0,(%%rax)\nvmovdqa %%ymm1,32(%%rsp)\nvmovdqa64 (%%rcx),%%zmm2\n' |
-              x86_64-w64-mingw32-as $option -o "$RUNNER_TEMP/moves.o" -
-            echo "Three such moves, ${option:-without the option}: $(
-              x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$RUNNER_TEMP/moves.o" |
-                grep -cE "$moves")"
+          # AVX keeps values on the stack, which Windows aligns for half of one.
+          # GCC leaves it so (bug 54412); clang aligns it anew, with an "and".
+          cat > "$RUNNER_TEMP/avx.c" <<'C'
+          #include <immintrin.h>
+          void other(void);
+          __m256i keep(__m256i value) { other(); return value; }
+          C
+          for compiler in 'x86_64-w64-mingw32-gcc-posix' 'clang-18 --target=x86_64-w64-mingw32'; do
+            echo "$compiler:"
+            $compiler -O2 -mavx2 -S -o - "$RUNNER_TEMP/avx.c" |
+              grep -E 'vmov|and.*%rsp' || true
+          done | say
+          for file in "$OUT"/win-x64/*.dll "$OUT"/win-x64/*.node; do
+            x86_64-w64-mingw32-objdump -d --no-show-raw-insn "$file" > "$RUNNER_TEMP/code"
+            echo "$(basename "$file"): $(grep -cE '%[yz]mm' "$RUNNER_TEMP/code") with AVX," \
+              "$(grep -cE 'and +\$0xf+[ec]0,%rsp' "$RUNNER_TEMP/code") times the stack aligned"
           done | say
           # The parts for newer processors are opened on every computer to ask
           # whether they fit: nothing of them may run before that.
@@ -145,9 +149,49 @@ jobs:
               "$(head -20 "$RUNNER_TEMP/first" | tr -s ' \n' ' ')"
           done | say
 
+  # To compare: GCC for these parts too, without the tables that errors are
+  # passed on with. Then it does align the stack.
+  gcc:
+    name: Build one with GCC alone
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Tools of Ubuntu
+        run: |
+          for try in 1 2 3; do
+            if sudo timeout 240 apt-get update -q &&
+              sudo timeout 240 apt-get install -yq $TOOLS; then exit 0; fi
+          done
+          exit 1
+      - run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
+      - name: Build
+        run: |
+          python3 - <<'PYTHON'
+          file = 'electron/scripts/build-qortino-engine.mjs'
+          text = open(file, encoding='utf8').read()
+          clang = '''shift
+              exec ${clang} --target=x86_64-w64-mingw32 -femulated-tls "$@" ;;'''
+          gcc = 'exec "$@" -fno-exceptions -fno-asynchronous-unwind-tables -fno-unwind-tables ;;'
+          assert text.count(clang) == 1
+          open(file, 'w', encoding='utf8').write(text.replace(clang, gcc))
+          PYTHON
+          node electron/scripts/build-qortino-engine.mjs --engine win-x64 --work "$HOME/engine"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: engine-gcc
+          path: electron/resources/qortino-engine/win-x64
+          retention-days: 5
+
   windows:
     name: On Windows
-    needs: [model, engine]
+    needs: [model, engine, gcc]
+    if: ${{ !cancelled() && needs.model.result == 'success' && needs.engine.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -169,6 +213,12 @@ jobs:
         with:
           name: engines
           path: engine
+      - id: gcc
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: engine-gcc
+          path: engine-gcc
       - name: Tools, and the released Hub with this branch's code and each engine
         run: |
           npm install --prefix qortino-systems --no-audit --no-fund
@@ -178,13 +228,14 @@ jobs:
           node "$S" hub hub
           node "$S" branch hub theirs
           node "$S" branch hub ours engine
+          if [ -d engine-gcc ]; then node "$S" branch hub gcc engine-gcc; fi
           echo "PROGRAM=$PWD/hub/Qortal Hub.exe" >> "$GITHUB_ENV"
           ls hub/*.dll hub/*.json "$SYSTEMROOT"/System32/vulkan-1.dll || true
       - name: Files of Microsoft's in the released Hub
         run: node qortino-systems/microsoft-files.mjs hub
       - name: Speed
         if: ${{ !cancelled() }}
-        run: node "$E" speed 4 ours=ours/app.asar theirs=theirs/app.asar
+        run: node "$E" speed 4 ours=ours/app.asar $([ -d gcc ] && echo gcc=gcc/app.asar) theirs=theirs/app.asar
       - name: Each kind of processor
         if: ${{ !cancelled() }}
         run: node "$E" kinds ours=ours/app.asar theirs=theirs/app.asar
@@ -194,11 +245,29 @@ jobs:
           node "$E" elsewhere ours=ours/app.asar theirs=theirs/app.asar
           node "$E" end ours=ours/app.asar theirs=theirs/app.asar
           node "$E" trouble ours=ours/app.asar theirs=theirs/app.asar
+      # GitHub's computers have no graphics card. Electron brings one in
+      # software, which the engine finds but can't calculate on (it lacks
+      # 16-bit storage); Mesa's can do both.
+      - name: Mesa's graphics card in software
+        if: ${{ !cancelled() }}
+        run: |
+          /c/msys64/usr/bin/bash -lc \
+            'pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa' | tail -n 5
+          ls -la /c/msys64/ucrt64/bin/vulkan_lvp.dll
+          cat > mesa.json <<'JSON'
+          {
+            "file_format_version": "1.0.1",
+            "ICD": {
+              "api_version": "1.4.0",
+              "library_path": "C:\\msys64\\ucrt64\\bin\\vulkan_lvp.dll"
+            }
+          }
+          JSON
       - name: The engine for graphics cards
         if: ${{ !cancelled() }}
         run: |
-          DRIVER=$(cygpath -w "$PWD/hub/vk_swiftshader_icd.json") \
-            node "$E" card ours=ours/app.asar theirs=theirs/app.asar
+          export DRIVERS="$(cygpath -w "$PWD/hub/vk_swiftshader_icd.json");$(cygpath -w "$PWD/mesa.json")"
+          node "$E" card ours=ours/app.asar theirs=theirs/app.asar
 
       # Most computers have Microsoft's package from some other program; a new
       # Windows does not. The runner has it, so it is put away for a while.

@@ -65,7 +65,7 @@ function runTest(test, archive, settings, { env = {}, minutes = 10 } = {}) {
     console.log((result.stderr ?? '').slice(-2000));
   }
   return {
-    code: code < 0 ? `0x${(code >>> 0).toString(16)}` : code,
+    code: Math.abs(code) > 255 ? `0x${(code >>> 0).toString(16)}` : code,
     failure: steps.find(({ step }) => step === 'failed')?.error,
     find: (name) => steps.find(({ step }) => step === name),
     all: (name) => steps.filter(({ step }) => step === name),
@@ -146,8 +146,9 @@ function needs(args) {
   }
 }
 
+/** The last engine is the one that the others are compared with. */
 function speed([rounds, ...args]) {
-  const both = engines(args);
+  const all = engines(args);
   const settings = {
     gpu: false,
     model: ownModel(),
@@ -156,19 +157,20 @@ function speed([rounds, ...args]) {
     prompt: prompt('Tell a long story about a lighthouse.', 1500),
     rounds: 2,
   };
-  const results = new Map(both.map(({ name }) => [name, []]));
+  const results = new Map(all.map(({ name }) => [name, []]));
   tell(`\n### Speed on ${os.cpus()[0].model}, ${os.cpus().length} threads\n`);
   table('engine', 'part', 'cores', 'opened', 'reads', 'writes', 'words', 'end');
   for (let round = 0; round < Number(rounds); round += 1) {
     // One first, then the other: a computer gets slower and faster in between.
-    for (const { name, where } of round % 2 ? [...both].reverse() : both) {
-      const { all, code, failure, find } = runTest('speed', where, settings, {
+    for (const { name, where } of round % 2 ? [...all].reverse() : all) {
+      const { code, failure, ...test } = runTest('speed', where, settings, {
         minutes: 15,
       });
-      const open = find('open');
-      results.get(name).push(...all('speed'));
+      const open = test.find('open');
+      results.get(name).push(...test.all('speed'));
       const each = (key) =>
-        all('speed')
+        test
+          .all('speed')
           .map((result) => result[key].toFixed(1))
           .join(', ');
       row(
@@ -183,21 +185,31 @@ function speed([rounds, ...args]) {
       );
     }
   }
-  const [ours, theirs] = both.map(({ name }) => ({
-    read: median(results.get(name).map(({ read }) => read)),
-    write: median(results.get(name).map(({ write }) => write)),
-    words: median(results.get(name).map(({ words }) => words)),
-    text: results.get(name)[0]?.text,
-  }));
-  const percent = (key) => ((ours[key] / theirs[key]) * 100).toFixed(0);
-  tell(
-    `\nOurs against theirs, in the middle: reads ${ours.read.toFixed(1)} ` +
-      `against ${theirs.read.toFixed(1)} tokens/s (${percent('read')} %), ` +
-      `writes ${ours.write.toFixed(1)} against ${theirs.write.toFixed(1)} ` +
-      `tokens/s (${percent('write')} %), ${ours.words.toFixed(1)} against ` +
-      `${theirs.words.toFixed(1)} words/s.\n`
-  );
-  tell(`Ours writes: ${cell(ours.text)}\n\nTheirs: ${cell(theirs.text)}`);
+  const middle = all.map(({ name }) => {
+    const got = results.get(name);
+    const of = (key) => median(got.map((result) => result[key])) ?? NaN;
+    return {
+      name,
+      read: of('read'),
+      write: of('write'),
+      words: of('words'),
+      text: got[0]?.text,
+    };
+  });
+  const last = middle.at(-1);
+  const compared = (engine, key) =>
+    `${engine[key].toFixed(1)} (${((engine[key] / last[key]) * 100).toFixed(0)} %)`;
+  tell('\nIn the middle:\n');
+  table('engine', 'reads tokens/s', 'writes tokens/s', 'words/s', 'text');
+  for (const engine of middle) {
+    row(
+      engine.name,
+      compared(engine, 'read'),
+      compared(engine, 'write'),
+      compared(engine, 'words'),
+      engine.text
+    );
+  }
 }
 
 const engineFolder = (archive, engine = 'win-x64') =>
@@ -392,63 +404,97 @@ function trouble(args) {
   );
 
   for (const { name, where } of both) {
-    tell(`\n### ${name}: stop, twenty loads, the card on and off\n`);
-    const stop = runTest('stop', where, { gpu: false, model });
-    for (const { step, when, ms, ...outcome } of [
-      ...stop.all('stop'),
-      ...stop.all('after'),
-    ]) {
-      tell(
-        `- ${step} (${when ?? ''}) ${ms ?? '-'} ms: ${cell(outcome.text ?? outcome.error)}`
-      );
-    }
-    tell(`- ended: ${stop.failure ?? stop.code}`);
-    for (const [file, times] of [
-      [model, 20],
-      [tiny, 20],
-    ]) {
-      const loads = runTest(
-        'loads',
-        where,
-        { gpu: false, model: file, times },
-        { minutes: 20 }
-      );
-      const each = loads.all('load');
-      tell(
-        `- ${path.basename(file)}: ${each.filter(({ ok }) => ok).length} of ` +
-          `${times} loads answer; MB after each: ` +
-          `${each.map(({ after }) => after).join(' ')}; ended: ` +
-          `${loads.failure ?? each.find(({ ok }) => !ok)?.error ?? loads.code}`
-      );
-    }
-    const switches = runTest('switches', where, { model });
-    for (const { allowed, error, text } of switches.all('switch')) {
-      tell(`- card ${allowed ? 'on' : 'off'}: ${cell(text ?? error)}`);
-    }
-    tell(
-      `- ended: ${switches.failure ?? switches.code}; in the process: ` +
-        `${switches.find('switched')?.parts.join(' ')} and ` +
-        `${switches.find('switched')?.runtime.join(' ') || 'no C++ runtime'}`
+    again(name, where, model, tiny);
+    // The ready-made one ends when a model is closed, where it calculates with
+    // AMX: only servers have that.
+    withOnly(where, 'ggml-cpu-haswell.dll', () =>
+      again(`${name}, as on a usual PC`, where, model, tiny)
     );
   }
 }
 
-/** Without a graphics card, and with a program that plays one. */
+function again(name, where, model, tiny) {
+  tell(`\n### ${name}: stop, twenty loads, the card on and off\n`);
+  const stop = runTest('stop', where, { gpu: false, model });
+  for (const { step, when, ms, ...outcome } of [
+    ...stop.all('stop'),
+    ...stop.all('after'),
+  ]) {
+    tell(
+      `- ${step} (${when ?? ''}) ${ms ?? '-'} ms: ${cell(outcome.text ?? outcome.error)}`
+    );
+  }
+  tell(`- ended: ${stop.failure ?? stop.code}`);
+  for (const [file, times] of [
+    [model, 20],
+    [tiny, 20],
+  ]) {
+    const loads = runTest(
+      'loads',
+      where,
+      { gpu: false, model: file, times },
+      { minutes: 20 }
+    );
+    const each = loads.all('load');
+    tell(
+      `- ${path.basename(file)}: ${each.filter(({ ok }) => ok).length} of ` +
+        `${times} loads answer; MB after each: ` +
+        `${each.map(({ after }) => after).join(' ')}; ended: ` +
+        `${loads.failure ?? each.find(({ ok }) => !ok)?.error ?? loads.code}`
+    );
+  }
+  const switches = runTest('switches', where, { model });
+  for (const { allowed, error, text } of switches.all('switch')) {
+    tell(`- card ${allowed ? 'on' : 'off'}: ${cell(text ?? error)}`);
+  }
+  tell(
+    `- ended: ${switches.failure ?? switches.code}; in the process: ` +
+      `${switches.find('switched')?.parts.join(' ')} and ` +
+      `${switches.find('switched')?.runtime.join(' ') || 'no C++ runtime'}`
+  );
+}
+
+/**
+ * With the driver of a graphics card. Vulkan's loader takes none from the
+ * environment in a program with an administrator's rights, and on GitHub's
+ * Windows all have those: there it finds the driver in the registry.
+ */
+function withDriver(file, work) {
+  if (!file || process.platform !== 'win32') return work();
+  const registry = (...args) =>
+    spawnSync(
+      'reg.exe',
+      [args[0], 'HKLM\\SOFTWARE\\Khronos\\Vulkan\\Drivers', '/v', file].concat(
+        args.slice(1),
+        '/f'
+      ),
+      { stdio: 'inherit' }
+    );
+  registry('add', '/t', 'REG_DWORD', '/d', '0');
+  try {
+    return work();
+  } finally {
+    registry('delete');
+  }
+}
+
+/** Without a graphics card, and with programs that play one. */
 function card(args) {
   const both = engines(args);
   const tiny = tinyFile();
   const model = ownModel();
-  const drivers = { 'no card': {} };
-  if (process.env.DRIVER) {
-    drivers['a card played by a program'] = {
-      GGML_VK_VISIBLE_DEVICES: '0',
-      VK_DRIVER_FILES: process.env.DRIVER,
-      VK_ICD_FILENAMES: process.env.DRIVER,
-    };
+  const drivers = { 'no card': null };
+  for (const file of (process.env.DRIVERS ?? '').split(path.delimiter)) {
+    if (file) drivers[path.basename(file, '.json')] = file;
   }
   tell('\n### The engine for graphics cards\n');
   table('driver', 'engine', 'model', 'runs on', 'layers', 'apart', 'outcome');
-  for (const [driver, env] of Object.entries(drivers)) {
+  for (const [driver, file] of Object.entries(drivers)) {
+    const env = file && {
+      GGML_VK_VISIBLE_DEVICES: '0',
+      VK_DRIVER_FILES: file,
+      VK_ICD_FILENAMES: file,
+    };
     for (const [label, settings] of [
       ['tiny', { model: tiny, tokens: TINY_TOKENS }],
       [
@@ -457,14 +503,13 @@ function card(args) {
       ],
     ]) {
       const results = both.map(({ where }) =>
-        runTest(
-          'numbers',
-          where,
-          { ...settings, gpu: 'vulkan' },
-          {
-            env,
-            minutes: 15,
-          }
+        withDriver(file, () =>
+          runTest(
+            'numbers',
+            where,
+            { ...settings, gpu: 'vulkan' },
+            { env: env ?? {}, minutes: 15 }
+          )
         )
       );
       const processor = runTest('numbers', both.at(-1).where, {
@@ -488,7 +533,10 @@ function card(args) {
   }
 }
 
-/** The end of a program that can't go on: no window that waits for a click. */
+/**
+ * The end of a program that can't go on: no window that waits for a click. The
+ * function gets a number from rundll32 that stands for no kind of file.
+ */
 function end(args) {
   tell('\n### The end of a program that can not go on\n');
   for (const { name, where } of engines(args)) {
@@ -497,7 +545,7 @@ function end(args) {
     fs.copyFileSync(path.join(engineFolder(where), 'ggml-base.dll'), file);
     const { error, signal, status } = spawnSync(
       'rundll32.exe',
-      [`${file},ggml_abort`, 'test'],
+      [`${file},ggml_ftype_to_ggml_type`],
       { timeout: 60_000 }
     );
     tell(
