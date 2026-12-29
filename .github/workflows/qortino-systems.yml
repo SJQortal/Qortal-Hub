@@ -87,7 +87,8 @@ jobs:
         run: |
           [ -n "$npm_config_arch" ] || unset npm_config_arch
           npm install --prefix qortino-systems --no-audit --no-fund
-          electron=$(cd qortino-systems && node -p "require('electron')")
+          # Electron downloads itself here and says so first; its path comes last.
+          electron=$(cd qortino-systems && node -p "require('electron')" | tail -n 1)
           if [ "$RUNNER_OS" = Linux ]; then
             printf '#!/bin/sh\nexec xvfb-run -a "%s" "$@"\n' "$electron" > electron.sh
             chmod +x electron.sh
@@ -149,7 +150,7 @@ jobs:
         run: |
           mkdir apple && cp qortino-systems/package.json apple/
           npm_config_arch=arm64 npm install --prefix apple --no-audit --no-fund
-          electron=$(cd apple && node -p "require('electron')")
+          electron=$(cd apple && node -p "require('electron')" | tail -n 1)
           node "$S" run "Apple chip, code of 3.1.0" "$electron" "$RELEASED" model
           node "$S" run "Apple chip, this branch" "$electron" branch/app.asar model --check "$electron"
 
