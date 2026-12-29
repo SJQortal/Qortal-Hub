@@ -72,11 +72,22 @@ function errorMessage(error: unknown): string {
 async function getLlama(): Promise<any> {
   if (llama) return llama;
   lib ??= await importEsm('node-llama-cpp');
-  llama = await lib.getLlama({
-    gpu: llamaGpu,
-    logLevel: lib.LlamaLogLevel?.error ?? 'error',
+  const start = (gpu: 'auto' | false): Promise<any> =>
+    lib.getLlama({ gpu, logLevel: lib.LlamaLogLevel?.error ?? 'error' });
+  llama = await start(llamaGpu).catch((error: unknown) => {
+    // On a Mac with an Apple chip the engine comes only for the graphics
+    // card. It runs a model on the processor too: openOnProcessor.
+    if (llamaGpu === false && error instanceof lib.NoBinaryFoundError) {
+      return start('auto');
+    }
+    throw error;
   });
   return llama;
+}
+
+/** The card was not allowed, or this engine can't use one. */
+function isOffCard(instance: any): boolean {
+  return llamaGpu === false || instance.gpu === false;
 }
 
 /**
@@ -166,12 +177,17 @@ async function openOnProcessor(
   modelPath: string,
   nCtx: number
 ): Promise<Opened> {
-  const model = await loadFile(instance, modelPath);
+  // An engine for the graphics card puts layers on it unless told not to.
+  const options = instance.gpu === false ? {} : { gpuLayers: 0 };
+  const model = await loadFile(instance, modelPath, options);
   try {
     return await withContext(model, nCtx);
   } catch (error) {
     if (nCtx <= SMALL_WINDOW) throw error;
-    return withContext(await loadFile(instance, modelPath), SMALL_WINDOW);
+    return withContext(
+      await loadFile(instance, modelPath, options),
+      SMALL_WINDOW
+    );
   }
 }
 
@@ -223,14 +239,13 @@ async function openModel(args: LoadArgs): Promise<LoadReply> {
   let opened: Opened;
   try {
     try {
-      opened =
-        instance.gpu === false
-          ? await openOnProcessor(instance, args.path, nCtx)
-          : await openOnCard(instance, args.path, nCtx);
+      opened = isOffCard(instance)
+        ? await openOnProcessor(instance, args.path, nCtx)
+        : await openOnCard(instance, args.path, nCtx);
     } catch (error) {
       // Not enough graphics memory, or a driver that would not take it: the
       // processor can still run it.
-      if (instance.gpu === false) throw error;
+      if (isOffCard(instance)) throw error;
       await disposeLlama();
       llamaGpu = false;
       offCard = isOutOfRoom(error) ? 'no_room' : 'failed';

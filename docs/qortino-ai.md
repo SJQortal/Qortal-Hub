@@ -113,7 +113,9 @@ Model process
   engine no longer has the functions it takes over.
 - **Engine:** [node-llama-cpp](https://github.com/withcatai/node-llama-cpp)
   (MIT) with its prebuilt llama.cpp binaries: Metal on macOS, Vulkan or the
-  processor on Windows and Linux. CUDA builds are left out of the packages
+  processor on Windows and Linux. For Apple chips there is only the Metal one,
+  which runs a model on the processor with none of its layers on the graphics
+  card. CUDA builds are left out of the packages
   (several hundred MB); Vulkan runs on NVIDIA cards too, with NVIDIA's Vulkan
   driver installed (a compute-only driver has none). The `.so`/`.node`
   files are unpacked from the asar (`electron-builder.config*.json`).

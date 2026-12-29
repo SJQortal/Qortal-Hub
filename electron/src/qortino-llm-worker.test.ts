@@ -11,6 +11,7 @@ const pc = JSON.parse(process.env.PC);
 export const LlamaLogLevel = { error: 'error' };
 export class LlamaChat {}
 export class InsufficientMemoryError extends Error {}
+export class NoBinaryFoundError extends Error {}
 // What the engine failed to open can be let go of only until it is garbage
 // collected: whoever does so later waits forever.
 const leftover = (owner) => setImmediate(() => (owner.stuck = true));
@@ -20,7 +21,8 @@ const engine = (gpu, own = {}) => ({
   getVramState: async () => ({ total: pc.vram }),
   dispose: async () => letGo(own),
   loadModel: async ({ modelPath, gpuLayers }) => {
-    const onCard = gpu !== false && pc.driver;
+    globalThis.tries += 1;
+    const onCard = gpu !== false && pc.driver && gpuLayers !== 0;
     if (globalThis.held) throw new Error('The last try is still in memory');
     if ((onCard ? pc.cardFails : pc.processorFails) || modelPath === 'big') {
       if (pc.refuses) globalThis.refused = pc.refuses;
@@ -60,7 +62,10 @@ const engine = (gpu, own = {}) => ({
     };
   },
 });
-export const getLlama = async ({ gpu }) => engine(gpu);
+export const getLlama = async ({ gpu }) => {
+  if (gpu === false && pc.onlyCardEngine) throw new NoBinaryFoundError('none');
+  return engine(gpu);
+};
 `;
 
 /** Runs the model process as Electron does, for calls one after another. */
@@ -75,6 +80,7 @@ process.dlopen = (library) => {
   };
 };
 globalThis.refused = [9, 9];
+globalThis.tries = 0;
 const port = (process.parentPort = new EventEmitter());
 const calls = JSON.parse(process.env.CALLS);
 const next = () => {
@@ -83,7 +89,8 @@ const next = () => {
 };
 port.postMessage = (message) => {
   if (message.type !== 'reply') return;
-  process.stdout.write(JSON.stringify(message) + '\\n');
+  const { tries } = globalThis;
+  process.stdout.write(JSON.stringify({ ...message, tries }) + '\\n');
   setTimeout(next, 5);
 };
 require('./build/src/qortino-llm-worker.js');
@@ -215,6 +222,44 @@ describe("Qortino's model process", () => {
     const calls = loads.map((args) => ({ op: 'load', args }));
     const replies = run(pc, [...calls, { op: 'unload' }]);
     expect(replies.map((reply) => reply.ok)).toEqual([...ok, true]);
+  });
+
+  // As on a Mac with an Apple chip.
+  describe('with an engine that comes only for the graphics card', () => {
+    const pc = { onlyCardEngine: true };
+
+    it('still runs a model on the processor', () => {
+      const { ok, result } = load(pc, { gpu: false });
+      expect(ok).toBe(true);
+      expect(result).toMatchObject({ gpu: false, gpuLayers: 0 });
+      expect(result).not.toHaveProperty('offCard');
+    });
+
+    it.each([
+      ['has no room for the conversation', { cardWindow: 0 }, 'no_room'],
+      ['fails', { cardFails: true }, 'failed'],
+    ])('takes the processor when the card %s', (_, more, offCard) => {
+      const { ok, result } = load({ ...pc, ...more });
+      expect(ok).toBe(true);
+      expect(result).toMatchObject({ gpu: false, gpuLayers: 0, offCard });
+    });
+
+    it('goes back to the card once that is allowed again', () => {
+      const calls = [{ gpu: false }, {}, { gpu: false }].map((args) => ({
+        op: 'load',
+        args: { path: 'm', ...args },
+      }));
+      const layers = run(pc, calls).map((reply) => reply.result?.gpuLayers);
+      expect(layers).toEqual([0, 37, 0]);
+    });
+
+    it('says why a model fits nowhere, without starting over', () => {
+      const tooLong = { ...pc, processorWindow: 1024 };
+      const { error, tries } = load(tooLong, { gpu: false });
+      expect(error).toBe('2048 is too large');
+      // The whole conversation, then a smaller one.
+      expect(tries).toBe(2);
+    });
   });
 
   it('gives no reason when the card was not allowed', () => {
