@@ -258,9 +258,7 @@ async function makeBranch(hub, folder, engine) {
       name
     );
     fs.rmSync(theirs, { recursive: true });
-    const ours = path.join(engine, name);
-    if (fs.existsSync(ours)) fs.cpSync(ours, theirs, { recursive: true });
-    else console.log(`>>> There is no ${name} of ours.`);
+    fs.cpSync(path.join(engine, name), theirs, { recursive: true });
   }
   const archive = path.join(folder, 'app.asar');
   await asar.createPackageWithOptions(app, archive, {

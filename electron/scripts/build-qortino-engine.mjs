@@ -775,7 +775,12 @@ async function main() {
       { env }
     );
     const dir = path.join(made, engine);
-    fs.cpSync(bin, dir, { recursive: true });
+    fs.mkdirSync(dir, { recursive: true });
+    for (const name of fs.readdirSync(bin)) {
+      // Not the program that writes the shaders, which runs on this machine.
+      if (!/\.(dll|node)$/.test(name)) continue;
+      fs.copyFileSync(path.join(bin, name), path.join(dir, name));
+    }
     fs.writeFileSync(
       path.join(dir, '_nlcBuildMetadata.json'),
       JSON.stringify(metadata(engine, source.llamaCpp))

@@ -10,10 +10,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: qortino-windows-engine
-  cancel-in-progress: true
-
 env:
   S: qortino-systems/systems.mjs
   E: qortino-systems/engine.mjs
@@ -54,13 +50,9 @@ jobs:
           enableCrossOsArchive: true
 
   engine:
-    name: Build ${{ matrix.engine }}
+    name: Build both engines
     runs-on: ubuntu-24.04
     timeout-minutes: 150
-    strategy:
-      fail-fast: false
-      matrix:
-        engine: [win-x64, win-x64-vulkan]
     env:
       OUT: electron/resources/qortino-engine/win-x64
     steps:
@@ -79,36 +71,21 @@ jobs:
               sudo timeout 240 apt-get install -yq $tools; then exit 0; fi
           done
           exit 1
-      - name: Headers the compiler finds by itself
-        run: |
-          for name in spirv/unified1/spirv.hpp spirv-headers/spirv.hpp spirv.hpp; do
-            echo "#include <$name>" |
-              x86_64-w64-mingw32-g++-posix -x c++ -E -H - 2>&1 > /dev/null |
-              head -2 || true
-          done
       - name: The source, with the checksums of package-lock.json
         run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
       - id: built
         uses: actions/cache/restore@v4
         with:
           path: electron/resources/qortino-engine
-          key: engine-${{ matrix.engine }}-${{ hashFiles('electron/scripts/build-qortino-engine.mjs', 'electron/scripts/qortino-engine-release.mjs', 'electron/package-lock.json') }}
+          key: engines-${{ hashFiles('electron/scripts/build-qortino-engine.mjs', 'electron/scripts/qortino-engine-release.mjs', 'electron/package-lock.json') }}
       - id: tools
         uses: actions/cache/restore@v4
-        if: matrix.engine == 'win-x64-vulkan' && steps.built.outputs.cache-hit != 'true'
+        if: steps.built.outputs.cache-hit != 'true'
         with:
           path: ~/engine/tools
           key: shaderc-2025.2-1
       - name: Build
-        run: node electron/scripts/build-qortino-engine.mjs --engine "$ENGINE" --if-needed --work "$HOME/engine"
-        env:
-          ENGINE: ${{ matrix.engine }}
-      - name: The headers it took
-        if: ${{ !cancelled() && matrix.engine == 'win-x64-vulkan' }}
-        run: |
-          [ -d ~/engine/build ] || exit 0
-          ninja -C ~/engine/build -t deps 2> /dev/null |
-            grep -o '[^ ]*spirv[^ ]*' | sort | uniq -c || true
+        run: node electron/scripts/build-qortino-engine.mjs --target win-x64 --release --if-needed --work "$HOME/engine"
       - id: shaderc
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.tools.outputs.cache-hit != 'true' }}
         run: if ls ~/engine/tools/*/build/glslc/glslc; then echo built=yes >> "$GITHUB_OUTPUT"; fi
@@ -124,22 +101,23 @@ jobs:
           key: ${{ steps.built.outputs.cache-primary-key }}
       - uses: actions/upload-artifact@v4
         with:
-          name: engine-${{ matrix.engine }}
+          name: engines
           path: ${{ env.OUT }}
           retention-days: 5
       - name: What each needs
         run: |
-          mkdir theirs && cd theirs
-          npm pack --silent "@node-llama-cpp/$ENGINE@$(node -p "require('../electron/node_modules/node-llama-cpp/package.json').version")"
-          tar -xzf ./*.tgz && cd ..
-          node "$E" needs "ours, $ENGINE=$OUT/$ENGINE" "theirs, $ENGINE=theirs/package/bins/$ENGINE"
+          version=$(node -p "require('./electron/node_modules/node-llama-cpp/package.json').version")
+          for engine in win-x64 win-x64-vulkan; do
+            mkdir -p "theirs/$engine"
+            (cd "theirs/$engine" &&
+              npm pack --silent "@node-llama-cpp/$engine@$version" && tar -xzf ./*.tgz)
+            node "$E" needs "ours, $engine=$OUT/$engine" "theirs, $engine=theirs/$engine/package/bins/$engine"
+          done
           cat "$OUT/NOTICE.txt" "$OUT/BUILD_INFO.json"; ls -la "$OUT"
-        env:
-          ENGINE: ${{ matrix.engine }}
       - name: What the choices do
         run: |
           say() { sed 's/^/>>> /'; }
-          x86_64-w64-mingw32-objdump -p "$OUT/$ENGINE/llama-common.dll" |
+          x86_64-w64-mingw32-objdump -p "$OUT/win-x64-vulkan/ggml-vulkan.dll" |
             sed -n '/DllCharacteristics/,/^$/p' | head -4 | say
           # GCC keeps the stack on 16 bytes on Windows, and AVX has moves that
           # crash there. Ubuntu's GCC writes none, the option makes sure, and
@@ -166,14 +144,10 @@ jobs:
             echo "$part: $(wc -l < "$RUNNER_TEMP/objects") objects, run when opened:" \
               "$(head -20 "$RUNNER_TEMP/first" | tr -s ' \n' ' ')"
           done | say
-        env:
-          ENGINE: ${{ matrix.engine }}
 
   windows:
     name: On Windows
     needs: [model, engine]
-    # One engine is worth a look without the other.
-    if: ${{ !cancelled() && needs.model.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 240
     env:
@@ -193,8 +167,7 @@ jobs:
           fail-on-cache-miss: true
       - uses: actions/download-artifact@v4
         with:
-          pattern: engine-*
-          merge-multiple: true
+          name: engines
           path: engine
       - name: Tools, and the released Hub with this branch's code and each engine
         run: |
