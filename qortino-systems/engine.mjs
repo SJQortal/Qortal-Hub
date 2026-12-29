@@ -7,6 +7,7 @@
  *   node engine.mjs trouble <name=app.asar>...
  *   node engine.mjs card <name=app.asar>...
  *   node engine.mjs end <name=app.asar>...
+ *   node engine.mjs elsewhere <name=app.asar>...
  * All but the first take the packaged program from PROGRAM and Qortino's own
  * model from the folder MODEL.
  */
@@ -509,6 +510,38 @@ function end(args) {
   }
 }
 
+/** The engine in a folder with spaces and with letters of other languages. */
+function elsewhere(args) {
+  const tiny = tinyFile();
+  tell('\n### In the folder of somebody with such a name\n');
+  table('engine', 'asked for', 'runs on', 'parts', 'outcome');
+  for (const { name, where } of engines(args)) {
+    const folder = path.dirname(where);
+    const moved = path.join(folder, '..', 'Jürgen Ł 灯台', 'Qortal Hub');
+    fs.mkdirSync(path.dirname(moved), { recursive: true });
+    fs.renameSync(folder, moved);
+    try {
+      for (const gpu of [false, 'vulkan']) {
+        const { code, failure, find } = runTest(
+          'numbers',
+          path.join(moved, path.basename(where)),
+          { gpu, model: tiny, tokens: TINY_TOKENS }
+        );
+        const got = find('numbers');
+        row(
+          name,
+          gpu || 'processor',
+          got?.gpu,
+          got?.parts.join(' '),
+          failure ?? `ended: ${code}`
+        );
+      }
+    } finally {
+      fs.renameSync(moved, folder);
+    }
+  }
+}
+
 const [command, ...args] = process.argv.slice(2);
-const commands = { card, end, kinds, needs, speed, trouble };
+const commands = { card, elsewhere, end, kinds, needs, speed, trouble };
 commands[command](args);

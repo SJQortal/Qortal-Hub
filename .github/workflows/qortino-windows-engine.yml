@@ -179,7 +179,10 @@ jobs:
           node "$S" branch hub ours engine
           echo "PROGRAM=$PWD/hub/Qortal Hub.exe" >> "$GITHUB_ENV"
           ls hub/*.dll hub/*.json "$SYSTEMROOT"/System32/vulkan-1.dll || true
+      - name: Files of Microsoft's in the released Hub
+        run: node qortino-systems/microsoft-files.mjs hub
       - name: Speed
+        if: ${{ !cancelled() }}
         run: node "$E" speed 4 ours=ours/app.asar theirs=theirs/app.asar
       - name: Each kind of processor
         if: ${{ !cancelled() }}
@@ -187,6 +190,7 @@ jobs:
       - name: Trouble
         if: ${{ !cancelled() }}
         run: |
+          node "$E" elsewhere ours=ours/app.asar theirs=theirs/app.asar
           node "$E" end ours=ours/app.asar theirs=theirs/app.asar
           node "$E" trouble ours=ours/app.asar theirs=theirs/app.asar
       - name: The engine for graphics cards
