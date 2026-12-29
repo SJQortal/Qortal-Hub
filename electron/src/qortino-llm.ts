@@ -110,6 +110,8 @@ let nextId = 0;
 const pendingByWorker = new Map<UtilityProcess, Map<string, Pending>>();
 /** Models that took the model process down while loading on the graphics card. */
 const cpuOnlyModels = new Set<string>();
+/** Processes ended because they did not let go of their model in time. */
+const overdue = new WeakSet<UtilityProcess>();
 let lastGpu: string | false | null = null;
 
 function pendingFor(child: UtilityProcess): Map<string, Pending> {
@@ -119,6 +121,14 @@ function pendingFor(child: UtilityProcess): Map<string, Pending> {
     pendingByWorker.set(child, entries);
   }
   return entries;
+}
+
+/**
+ * Calls run one after another: the first one still waiting (a cancel answers
+ * at once) is the one under way.
+ */
+function runningCall(child: UtilityProcess): Pending | undefined {
+  return [...pendingFor(child).values()].find((entry) => entry.op !== 'cancel');
 }
 
 function startWorker(): UtilityProcess {
@@ -144,15 +154,15 @@ function startWorker(): UtilityProcess {
   child.on('exit', (code) => {
     const died = worker === child;
     if (died) worker = null;
+    // The one the process died in.
+    const running = runningCall(child);
     pendingByWorker.delete(child);
     const interrupted = entries.size > 0;
-    // Calls run one after another: the first one still waiting (a cancel
-    // answers at once) is the one the process died in.
-    const running = [...entries.values()].find(
-      (entry) => entry.op !== 'cancel'
-    );
     for (const entry of entries.values()) {
-      entry.reject(new ModelProcessEnded(code, died, entry === running));
+      const wasRunning = entry === running;
+      // Of an overdue process, Hub ended only the call it was stuck in.
+      const byHub = !died || (wasRunning && overdue.has(child));
+      entry.reject(new ModelProcessEnded(code, !byHub, wasRunning));
     }
     entries.clear();
     // A load under way is answered by loadModel, which may repeat it.
@@ -251,15 +261,30 @@ async function loadModel(
   }
 }
 
+/** For letting go of a model, and for the call that it waits behind. */
+const UNLOAD_WAIT_MS = 15_000;
+
 /**
  * Unload the model, and end its process when nothing else is waiting on it:
  * a load sent while the unload ran (Qortino opened again) keeps it alive.
+ * A process that hangs, or is still busy with a load nobody waits for any
+ * more, is ended too; a load that waits behind that starts again in a new one.
  */
 async function unloadWorker(): Promise<void> {
   loadTurn += 1;
   const child = worker;
   if (!child) return;
-  await callWorker('unload');
+  const timer = setInterval(() => {
+    // An answer is not cut off: whoever wants it gone cancels it first.
+    if (worker !== child || runningCall(child)?.op === 'complete') return;
+    overdue.add(child);
+    child.kill();
+  }, UNLOAD_WAIT_MS);
+  try {
+    await callWorker('unload');
+  } finally {
+    clearInterval(timer);
+  }
   if (worker === child && (pendingByWorker.get(child)?.size ?? 0) === 0) {
     stopQortinoWorker();
   }

@@ -91,6 +91,9 @@ Model process
   it is not on the graphics card: no card the engine can use, too little free
   memory on it, or a failed load. When the process ends by itself, the page
   hears `modelLost` and forgets the model.
+  An unload that gets no answer within 15 seconds ends the process, except
+  behind an answer being written; a load that waits behind it starts again in a
+  new one.
 - **A shared graphics card:** before each load the engine reads how much of the
   card's memory is free, other programs' use included, and keeps a part of it
   spare. When the layers it picks leave no room for the conversation, the model
