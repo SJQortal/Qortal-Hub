@@ -27,7 +27,6 @@
  * same source.
  */
 import { spawn, spawnSync } from 'node:child_process';
-import crypto from 'node:crypto';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -36,10 +35,13 @@ import readline from 'node:readline';
 import { fileURLToPath } from 'node:url';
 import {
   ENGINES,
+  ENGINE_DIRECTORY,
+  SOURCE_PACKAGES,
+  currentEngine,
   engineFiles,
   engineRecipe,
-  isEngineCurrent,
   nameSuffix,
+  sha256,
 } from './qortino-engine-release.mjs';
 
 const require = createRequire(import.meta.url);
@@ -392,13 +394,18 @@ function vulkanSettings(work, jobs) {
     headers[name] = path.join(work, name);
     checkOut(url, commit, headers[name]);
   }
-  const spirv = path.join(work, 'spirv');
+  // Both in one folder, as in Vulkan's SDK, where ggml looks for the second.
+  const sdk = path.join(work, 'vulkan');
   run('cmake', [
-    ...['-S', headers['spirv-headers'], '-B', `${spirv}-build`],
-    ...['-G', 'Ninja', `-DCMAKE_INSTALL_PREFIX=${spirv}`],
+    ...['-S', headers['spirv-headers'], '-B', `${sdk}-build`, '-G', 'Ninja'],
+    `-DCMAKE_INSTALL_PREFIX=${sdk}`,
     '-DSPIRV_HEADERS_ENABLE_TESTS=OFF',
   ]);
-  run('cmake', ['--install', `${spirv}-build`]);
+  run('cmake', ['--install', `${sdk}-build`]);
+  const include = path.join(sdk, 'include');
+  fs.cpSync(path.join(headers['vulkan-headers'], 'include'), include, {
+    recursive: true,
+  });
   const library = path.join(work, 'libvulkan-1.dll.a');
   const definition = path.join(work, 'vulkan-1.def');
   fs.writeFileSync(
@@ -407,9 +414,9 @@ function vulkanSettings(work, jobs) {
   );
   run(`${CROSS}dlltool`, ['-d', definition, '-l', library]);
   return {
-    'SPIRV-Headers_DIR': path.join(spirv, 'share/cmake/SPIRV-Headers'),
+    'SPIRV-Headers_DIR': path.join(sdk, 'share/cmake/SPIRV-Headers'),
     Vulkan_GLSLC_EXECUTABLE: shaderCompiler(tools, jobs),
-    Vulkan_INCLUDE_DIR: path.join(headers['vulkan-headers'], 'include'),
+    Vulkan_INCLUDE_DIR: include,
     Vulkan_LIBRARY: library,
   };
 }
@@ -421,7 +428,7 @@ function unpackSource(work) {
     fs.readFileSync(path.join(electronRoot, 'package-lock.json'), 'utf8')
   );
   const versions = {};
-  for (const name of ['node-llama-cpp', 'node-addon-api', 'node-api-headers']) {
+  for (const name of SOURCE_PACKAGES) {
     const { version } = JSON.parse(
       fs.readFileSync(path.join(modules, name, 'package.json'), 'utf8')
     );
@@ -705,10 +712,8 @@ async function main() {
   if (args.release && args.engines !== ENGINES) {
     throw new Error('A package needs both engines: leave --engine out.');
   }
-  const outDir = path.join(electronRoot, 'resources/qortino-engine', TARGET);
-  const recipe = engineRecipe(electronRoot);
-  if (args.ifNeeded && isEngineCurrent(outDir, recipe, args.engines)) {
-    console.info(`Qortino's engine is up to date in ${outDir}`);
+  if (args.ifNeeded && currentEngine(ENGINE_DIRECTORY, args.engines)) {
+    console.info(`Qortino's engine is up to date in ${ENGINE_DIRECTORY}`);
     return;
   }
   if (process.platform !== 'linux') {
@@ -778,15 +783,18 @@ async function main() {
     await checkEngine(dir, engine, source.llamaCpp.release);
   }
   writeLicences(made, work, source, args.engines);
-  const sha256 = (file) =>
-    crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
   const withoutWork = (value) => value.replaceAll(work, '.');
+  const files = fs
+    .readdirSync(made, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => path.join(entry.parentPath, entry.name))
+    .sort();
   fs.writeFileSync(
     path.join(made, 'BUILD_INFO.json'),
     `${JSON.stringify(
       {
         target: TARGET,
-        recipe,
+        recipe: engineRecipe(),
         llamaCpp: source.llamaCpp,
         packages: source.versions,
         sources: args.engines.includes('win-x64-vulkan') ? SOURCES : {},
@@ -799,21 +807,16 @@ async function main() {
           ])
         ),
         files: Object.fromEntries(
-          args.engines.flatMap((engine) =>
-            engineFiles(engine, source.llamaCpp.release).map((name) => [
-              `${engine}/${name}`,
-              sha256(path.join(made, engine, name)),
-            ])
-          )
+          files.map((file) => [path.relative(made, file), sha256(file)])
         ),
       },
       null,
       2
     )}\n`
   );
-  fs.rmSync(outDir, { recursive: true, force: true });
-  fs.cpSync(made, outDir, { recursive: true });
-  console.info(`Qortino's engine is in ${outDir}`);
+  fs.rmSync(ENGINE_DIRECTORY, { recursive: true, force: true });
+  fs.cpSync(made, ENGINE_DIRECTORY, { recursive: true });
+  console.info(`Qortino's engine is in ${ENGINE_DIRECTORY}`);
 }
 
 if (

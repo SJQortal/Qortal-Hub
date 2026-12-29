@@ -79,6 +79,14 @@ jobs:
               sudo timeout 240 apt-get install -yq $tools; then exit 0; fi
           done
           exit 1
+      - name: Where the compiler looks for headers by itself
+        run: |
+          gcc=x86_64-w64-mingw32-g++-posix
+          $gcc -v -x c++ -E - < /dev/null 2>&1 |
+            sed -n '/search starts here/,/^End/p'
+          for name in spirv/unified1/spirv.hpp spirv-headers/spirv.hpp spirv.hpp; do
+            echo "#include <$name>" | $gcc -x c++ -E -H - 2>&1 > /dev/null | head -3
+          done
       - name: The source, with the checksums of package-lock.json
         run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
       - id: built

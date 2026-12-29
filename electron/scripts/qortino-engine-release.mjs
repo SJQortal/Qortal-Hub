@@ -3,15 +3,28 @@
  * is made from, and whether one built earlier can go in as it is. Used by
  * build-qortino-engine.mjs and by what packages Hub for Windows.
  */
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { recipeOf } from './ffmpeg-release.mjs';
+
+const electronRoot = path.resolve(
+  path.dirname(fileURLToPath(import.meta.url)),
+  '..'
+);
+
+/** Where build-qortino-engine.mjs puts them, and packaging looks for them. */
+export const ENGINE_DIRECTORY = path.join(
+  electronRoot,
+  'resources/qortino-engine/win-x64'
+);
 
 /** node-llama-cpp's names: for the processor, and for graphics cards. */
 export const ENGINES = ['win-x64', 'win-x64-vulkan'];
 
 /** The npm packages with the source the engine is built from. */
-const SOURCE_PACKAGES = [
+export const SOURCE_PACKAGES = [
   'node-llama-cpp',
   'node-addon-api',
   'node-api-headers',
@@ -54,8 +67,8 @@ export function engineFiles(engine, release) {
   ].sort();
 }
 
-/** What an engine is made from: the build script and the packages' source. */
-export function engineRecipe(electronRoot) {
+/** What the engines are made from: the script and the packages' source. */
+export function engineRecipe() {
   const read = (file) => fs.readFileSync(path.join(electronRoot, file), 'utf8');
   const { packages } = JSON.parse(read('package-lock.json'));
   return recipeOf(
@@ -68,22 +81,44 @@ export function engineRecipe(electronRoot) {
   );
 }
 
+export const sha256 = (file) =>
+  crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+
 /**
- * Whether resources/qortino-engine/win-x64 holds an engine built from this
- * recipe, with all its files. A package needs both.
+ * BUILD_INFO.json of a folder with these engines, built from the source of
+ * this checkout and each file as it was built. Otherwise null.
  */
-export function isEngineCurrent(dir, recipe, engines = ENGINES) {
+export function currentEngine(dir = ENGINE_DIRECTORY, engines = ENGINES) {
   try {
     const info = JSON.parse(
       fs.readFileSync(path.join(dir, 'BUILD_INFO.json'), 'utf8')
     );
-    if (info.recipe !== recipe) return false;
-    return engines.every((engine) =>
-      engineFiles(engine, info.llamaCpp.release).every((name) =>
-        fs.statSync(path.join(dir, engine, name)).isFile()
+    const needed = engines.flatMap((engine) =>
+      engineFiles(engine, info.llamaCpp.release).map(
+        (name) => `${engine}/${name}`
       )
     );
+    const isWhole =
+      needed.every((name) => name in info.files) &&
+      Object.entries(info.files).every(
+        ([name, hash]) => sha256(path.join(dir, name)) === hash
+      );
+    return isWhole && info.recipe === engineRecipe() ? info : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+/** The same for a Windows package, which goes nowhere without the engines. */
+export function requireEngine(dir = ENGINE_DIRECTORY) {
+  const info = currentEngine(dir);
+  if (info) return info;
+  throw new Error(
+    [
+      `No current engine for Qortino in ${dir}, and Windows can't build it.`,
+      'Unzip the qortino-engine-win-x64 artifact of the "Qortino engine for releases" workflow (GitHub Actions), run on this commit, into it (delete what\'s there first).',
+      'Or build it on Linux (needs the mingw-w64 cross compilers): npm run build:qortino-engine -- --release',
+      'and copy electron/resources/qortino-engine/win-x64 here.',
+    ].join('\n')
+  );
 }
