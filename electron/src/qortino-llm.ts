@@ -151,6 +151,11 @@ function startWorker(): UtilityProcess {
     }
     if (worker === child) sendToHub(message.event, message.payload);
   });
+  // What V8 could not go on from: `exit` follows and is dealt with there. With
+  // nobody listening, Electron throws it in Hub's own process.
+  child.on('error', (_type, location) => {
+    console.warn(`[qortino] the model process fails in ${location}`);
+  });
   child.on('exit', (code) => {
     const died = worker === child;
     if (died) worker = null;

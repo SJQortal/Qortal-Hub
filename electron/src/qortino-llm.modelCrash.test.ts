@@ -378,6 +378,17 @@ describe('a model that takes its process down while loading', () => {
     expect(loads()).toEqual(['card', 'processor']);
   });
 
+  it('does not trouble Hub with an error the process ends with', async () => {
+    const result = load(modelFile());
+    // Electron tells it before the process ends; unheard, it throws in Hub.
+    expect(() =>
+      latest().emit('error', 'FatalError', 'v8::Somewhere', '{}')
+    ).not.toThrow();
+    await crash();
+    await answer({ gpu: false });
+    expect(await result).toEqual({ gpu: false, offCard: 'failed' });
+  });
+
   it('leaves a crash while answering to the chat', async () => {
     const loaded = load(modelFile());
     await answer({ gpu: 'vulkan' });
