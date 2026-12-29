@@ -79,13 +79,12 @@ jobs:
               sudo timeout 240 apt-get install -yq $tools; then exit 0; fi
           done
           exit 1
-      - name: Where the compiler looks for headers by itself
+      - name: Headers the compiler finds by itself
         run: |
-          gcc=x86_64-w64-mingw32-g++-posix
-          $gcc -v -x c++ -E - < /dev/null 2>&1 |
-            sed -n '/search starts here/,/^End/p'
           for name in spirv/unified1/spirv.hpp spirv-headers/spirv.hpp spirv.hpp; do
-            echo "#include <$name>" | $gcc -x c++ -E -H - 2>&1 > /dev/null | head -3
+            echo "#include <$name>" |
+              x86_64-w64-mingw32-g++-posix -x c++ -E -H - 2>&1 > /dev/null |
+              head -2 || true
           done
       - name: The source, with the checksums of package-lock.json
         run: npm ci --prefix electron --ignore-scripts --omit=optional --no-audit --no-fund
@@ -104,6 +103,12 @@ jobs:
         run: node electron/scripts/build-qortino-engine.mjs --engine "$ENGINE" --if-needed --work "$HOME/engine"
         env:
           ENGINE: ${{ matrix.engine }}
+      - name: The headers it took
+        if: ${{ !cancelled() && matrix.engine == 'win-x64-vulkan' }}
+        run: |
+          [ -d ~/engine/build ] || exit 0
+          ninja -C ~/engine/build -t deps 2> /dev/null |
+            grep -o '[^ ]*spirv[^ ]*' | sort | uniq -c || true
       - id: shaderc
         if: ${{ !cancelled() && steps.tools.outcome == 'success' && steps.tools.outputs.cache-hit != 'true' }}
         run: if ls ~/engine/tools/*/build/glslc/glslc; then echo built=yes >> "$GITHUB_OUTPUT"; fi
@@ -167,6 +172,8 @@ jobs:
   windows:
     name: On Windows
     needs: [model, engine]
+    # One engine is worth a look without the other.
+    if: ${{ !cancelled() && needs.model.result == 'success' }}
     runs-on: windows-2022
     timeout-minutes: 240
     env:
