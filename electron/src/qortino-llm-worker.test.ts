@@ -353,6 +353,17 @@ describe("Qortino's model process", () => {
     expect(replies[1]).toEqual(replies[0]);
   });
 
+  it('goes back to the card of an Apple chip once that is allowed again', () => {
+    const calls = [{ gpu: false }, {}, { gpu: false }].map((args) => ({
+      op: 'load',
+      args: { path: 'm', ...args },
+    }));
+    const layers = run({ appleChip: true }, calls).map(
+      (reply) => reply.result?.gpuLayers
+    );
+    expect(layers).toEqual([0, 37, 0]);
+  });
+
   it('runs on the processor of an Apple chip with the only engine there', () => {
     const appleChip = { appleChip: true };
     expect(load(appleChip, { gpu: false })).toMatchObject({

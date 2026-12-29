@@ -119,6 +119,9 @@ Model process
   it is not on the graphics card: no card the engine can use, too little free
   memory on it, or a failed load. When the process ends by itself, the page
   hears `modelLost` and forgets the model.
+  An unload that gets no answer within 15 seconds ends the process, except
+  behind an answer being written; a load that waits behind it starts again in a
+  new one.
 - **A shared graphics card:** before each load the engine reads how much of the
   card's memory is free, other programs' use included, and keeps a part of it
   spare. When the layers it picks leave no room for the conversation, the model
@@ -141,7 +144,9 @@ Model process
   engine no longer has the functions it takes over.
 - **Engine:** [node-llama-cpp](https://github.com/withcatai/node-llama-cpp)
   (MIT) with its prebuilt llama.cpp binaries: Metal on macOS, Vulkan or the
-  processor on Windows and Linux. CUDA builds are left out of the packages
+  processor on Windows and Linux. For Apple chips there is only the Metal one,
+  which runs a model on the processor with none of its layers on the graphics
+  card. CUDA builds are left out of the packages
   (several hundred MB); Vulkan runs on NVIDIA cards too, with NVIDIA's Vulkan
   driver installed (a compute-only driver has none). The `.so`/`.node`
   files are unpacked from the asar (`electron-builder.config*.json`).
